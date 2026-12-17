@@ -1,0 +1,302 @@
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <set>
+
+#include "cfd/core/measures.hpp"
+#include "cfd/core/model.hpp"
+#include "cfd/fv/cut_cell_builder.hpp"
+#include "cfd/fv/mesh_checks.hpp"
+#include "test_support.hpp"
+
+using namespace cfd;
+using namespace cfd::fv;
+
+namespace {
+
+/// @brief Totals gathered while checking a mesh.
+struct MeshSummary {
+    double fluid_area = 0.0;
+    double wall_length = 0.0;
+    Vec2 wall_an{0.0, 0.0};  ///< Σ A n over walls (zero for a closed solid).
+    std::size_t internal = 0, outer = 0, walls = 0;
+};
+
+/// @brief Check the invariants every built mesh must satisfy.
+MeshSummary check_mesh(const ModelPart& fluid, const CartesianGrid& g, const GridCellMap& map) {
+    MeshSummary s;
+    const double h = g.Dx() + g.Dy();
+    CHECK(fluid.IsTopologyFrozen());
+    std::size_t mapped = 0;
+    for (std::size_t j = 0; j < g.Ny(); ++j)
+        for (std::size_t i = 0; i < g.Nx(); ++i)
+            if (const auto id = map.CellAt(i, j)) {
+                ++mapped;
+                CHECK(fluid.GetCell(*id).GridIndex() == (std::array<std::size_t, 2>{i, j}));
+            }
+    CHECK(mapped == fluid.CellIds().size());
+
+    for (CellId id : fluid.CellIds()) {
+        const Cell& c = fluid.GetCell(id);
+        CHECK(norm(closure_vector(fluid, id)) <= 1e-12 * h);
+        const double kappa = c.Area() / g.SquareArea();
+        CHECK(kappa > 0.0 && kappa <= 1.0 + 1e-12);
+        bool wall = false;
+        for (FaceId fid : c.FaceIds()) wall = wall || fluid.GetFace(fid).Kind() == FaceKind::EmbeddedWall;
+        CHECK((c.Kind() == CellKind::Cut) == wall);
+        if (c.Kind() == CellKind::Regular) CHECK_NEAR(c.Area(), g.SquareArea(), 1e-12 * g.SquareArea());
+        s.fluid_area += c.Area();
+    }
+    for (FaceId fid : fluid.FaceIds()) {
+        const Face& f = fluid.GetFace(fid);
+        // Face nodes lie on the polygons of the cells they bound.
+        const auto on_polygon = [&](CellId cid) {
+            const auto& ids = fluid.GetCell(cid).NodeIds();
+            return std::count(ids.begin(), ids.end(), f.NodeIds()[0]) == 1 &&
+                   std::count(ids.begin(), ids.end(), f.NodeIds()[1]) == 1;
+        };
+        CHECK(on_polygon(f.Owner()));
+        if (f.Kind() == FaceKind::Internal) {
+            ++s.internal;
+            CHECK(f.Neighbour() && *f.Neighbour() != f.Owner() && on_polygon(*f.Neighbour()));
+            CHECK_THROWS(fluid.GetConditionForFace(fid));
+        } else {
+            CHECK(!f.Neighbour());
+            const std::string& tag = fluid.GetConditionForFace(fid).Tag();
+            if (f.Kind() == FaceKind::EmbeddedWall) {
+                ++s.walls;
+                CHECK(tag == "solid_wall");
+                s.wall_length += f.Length();
+                s.wall_an = add(s.wall_an, scale(f.Normal(), f.Length()));
+            } else {
+                ++s.outer;
+                CHECK(tag == "left" || tag == "right" || tag == "bottom" || tag == "top");
+            }
+        }
+    }
+    CHECK(fluid.ConditionIds().size() == s.outer + s.walls);
+    return s;
+}
+
+/// @brief Build a mesh into a fresh model and return its summary.
+MeshSummary build_and_check(const CartesianGrid& g, const std::optional<Polygon>& solid) {
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    const GridCellMap map = CutCellBuilder(g).Build(fluid, solid);
+    return check_mesh(fluid, g, map);
+}
+
+/// @brief Regular n-gon approximating a circle.
+Polygon ngon(Vec2 c, double r, int n, double phase = 0.1) {
+    Polygon p;
+    for (int k = 0; k < n; ++k) {
+        const double t = phase + 2.0 * std::numbers::pi * k / n;
+        p.push_back({c[0] + r * std::cos(t), c[1] + r * std::sin(t)});
+    }
+    return p;
+}
+
+double perimeter(const Polygon& p) {
+    double s = 0.0;
+    for (std::size_t k = 0; k < p.size(); ++k) s += norm(sub(p[(k + 1) % p.size()], p[k]));
+    return s;
+}
+
+void test_uncut() {
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    const CartesianGrid g{1, 1, 1.0, 1.0, {0.0, 0.0}};
+    const GridCellMap map = CutCellBuilder(g).Build(fluid, std::nullopt);
+    const Cell& c = fluid.GetCell(*map.CellAt(0, 0));
+    CHECK_NEAR(c.Area(), 1.0, 1e-15);
+    CHECK_NEAR(c.Centroid()[0], 0.5, 1e-15);
+    CHECK_NEAR(c.Centroid()[1], 0.5, 1e-15);
+    CHECK(c.Kind() == CellKind::Regular && c.FaceIds().size() == 4);
+    for (FaceId fid : c.FaceIds()) {
+        const Face& f = fluid.GetFace(fid);
+        CHECK(f.Kind() == FaceKind::OuterBoundary);
+        CHECK_NEAR(f.Length(), 1.0, 1e-15);
+        CHECK_NEAR(dot(f.Normal(), sub(f.Centroid(), c.Centroid())), 0.5, 1e-15);  // outward
+    }
+    check_mesh(fluid, g, map);
+
+    const CartesianGrid big{40, 20, 0.025, 0.025, {0.0, 0.0}};
+    Model m2;
+    ModelPart& f2 = m2.CreateModelPart("Fluid");
+    const GridCellMap map2 = CutCellBuilder(big).Build(f2, std::nullopt);
+    const MeshSummary s = check_mesh(f2, big, map2);
+    CHECK(f2.CellIds().size() == 800 && f2.NodeIds().size() == 41 * 21);
+    CHECK(s.internal == 39 * 20 + 40 * 19 && s.outer == 120 && s.walls == 0);
+    CHECK_NEAR(s.fluid_area, 0.5, 1e-13);
+}
+
+void test_half_cut() {
+    // Square (1, 1) is the unit square; the solid triangle cuts it along x + y = 1.
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    const CartesianGrid g{3, 3, 1.0, 1.0, {-1.0, -1.0}};
+    const Polygon solid{{1.5, -0.5}, {1.5, 1.5}, {-0.5, 1.5}};
+    const GridCellMap map = CutCellBuilder(g).Build(fluid, solid);
+    const Cell& c = fluid.GetCell(*map.CellAt(1, 1));
+    CHECK(c.Kind() == CellKind::Cut);
+    CHECK_NEAR(c.Area(), 0.5, 1e-15);
+    CHECK_NEAR(c.Centroid()[0], 1.0 / 3.0, 1e-15);
+    CHECK_NEAR(c.Centroid()[1], 1.0 / 3.0, 1e-15);
+    std::size_t open = 0, walls = 0;
+    for (FaceId fid : c.FaceIds()) {
+        const Face& f = fluid.GetFace(fid);
+        if (f.Kind() == FaceKind::EmbeddedWall) {
+            ++walls;
+            CHECK(f.Owner() == c.Id());
+            CHECK_NEAR(f.Length(), std::sqrt(2.0), 1e-15);
+            CHECK_NEAR(f.Normal()[0], 1.0 / std::sqrt(2.0), 1e-15);
+            CHECK_NEAR(f.Normal()[1], 1.0 / std::sqrt(2.0), 1e-15);
+        } else {
+            ++open;
+            CHECK(f.Kind() == FaceKind::Internal);
+            CHECK_NEAR(f.Length(), 1.0, 1e-15);
+        }
+    }
+    CHECK(open == 2 && walls == 1);
+    const MeshSummary s = check_mesh(fluid, g, map);
+    CHECK_NEAR(s.fluid_area, 9.0 - 2.0, 1e-13);
+    CHECK_NEAR(s.wall_length, perimeter(solid), 1e-13);
+    CHECK_NEAR(norm(s.wall_an), 0.0, 1e-13);
+}
+
+void test_aligned_walls() {
+    // Solid covers squares (1..2, 1..2) exactly.
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    const CartesianGrid g{4, 4, 1.0, 1.0, {0.0, 0.0}};
+    const GridCellMap map = CutCellBuilder(g).Build(fluid, Polygon{{1, 1}, {3, 1}, {3, 3}, {1, 3}});
+    for (std::size_t i : {1, 2})
+        for (std::size_t j : {1, 2}) CHECK(!map.CellAt(i, j));
+    const MeshSummary s = check_mesh(fluid, g, map);
+    CHECK(fluid.CellIds().size() == 12);
+    CHECK(s.walls == 8 && s.internal == 12 && s.outer == 16);  // no open face through the solid
+    CHECK_NEAR(s.wall_length, 8.0, 1e-14);
+    const Cell& left = fluid.GetCell(*map.CellAt(0, 1));
+    CHECK(left.Kind() == CellKind::Cut);
+    CHECK_NEAR(left.Area(), 1.0, 1e-15);
+    CHECK(fluid.GetCell(*map.CellAt(0, 0)).Kind() == CellKind::Regular);  // touches at a corner only
+    for (FaceId fid : left.FaceIds()) {
+        const Face& f = fluid.GetFace(fid);
+        if (f.Kind() == FaceKind::EmbeddedWall) {
+            CHECK_NEAR(f.Normal()[0], 1.0, 1e-15);  // into the solid
+            CHECK_NEAR(f.Centroid()[0], 1.0, 1e-15);
+        }
+    }
+}
+
+void test_partially_aligned_wall() {
+    // Bottom edge of the solid lies on y = 1 and covers half of the edge
+    // between squares (0, 0) and (0, 1): one internal and one wall interval.
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    const CartesianGrid g{3, 3, 1.0, 1.0, {0.0, 0.0}};
+    const Polygon solid{{0.5, 1.0}, {1.5, 1.0}, {1.5, 1.5}, {0.5, 1.5}};
+    const GridCellMap map = CutCellBuilder(g).Build(fluid, solid);
+    const Cell& below = fluid.GetCell(*map.CellAt(0, 0));
+    CHECK(below.Kind() == CellKind::Cut);
+    CHECK_NEAR(below.Area(), 1.0, 1e-15);
+    double open_top = 0.0, wall_top = 0.0;
+    for (FaceId fid : below.FaceIds()) {
+        const Face& f = fluid.GetFace(fid);
+        if (std::fabs(f.Centroid()[1] - 1.0) > 1e-12) continue;
+        if (f.Kind() == FaceKind::Internal) open_top += f.Length();
+        if (f.Kind() == FaceKind::EmbeddedWall) {
+            wall_top += f.Length();
+            CHECK(f.Owner() == below.Id());
+            CHECK_NEAR(f.Normal()[1], 1.0, 1e-15);
+        }
+    }
+    CHECK_NEAR(open_top, 0.5, 1e-15);
+    CHECK_NEAR(wall_top, 0.5, 1e-15);
+    CHECK_NEAR(fluid.GetCell(*map.CellAt(0, 1)).Area(), 0.75, 1e-15);
+    const MeshSummary s = check_mesh(fluid, g, map);
+    CHECK_NEAR(s.wall_length, perimeter(solid), 1e-14);  // wall counted once
+    CHECK_NEAR(s.fluid_area, 9.0 - 0.5, 1e-14);
+}
+
+void test_polygonal_cylinder() {
+    const CartesianGrid g{20, 20, 0.05, 0.05, {0.0, 0.0}};
+    for (double shift : {0.0, 0.3 * 0.05, 0.71 * 0.05}) {
+        const Polygon circle = ngon({0.517 + shift, 0.493}, 0.23, 24);
+        const MeshSummary s = build_and_check(g, circle);
+        CHECK_NEAR(s.fluid_area, 1.0 - signed_area(circle), 1e-13);
+        CHECK_NEAR(s.wall_length, perimeter(circle), 1e-13);
+        CHECK_NEAR(norm(s.wall_an), 0.0, 1e-13);
+    }
+    // Clockwise input gives the same mesh.
+    Polygon cw = ngon({0.517, 0.493}, 0.23, 24);
+    std::reverse(cw.begin(), cw.end());
+    CHECK_NEAR(build_and_check(g, cw).fluid_area, 1.0 - std::fabs(signed_area(cw)), 1e-13);
+}
+
+void test_vertices_on_grid_nodes() {
+    const CartesianGrid g{4, 4, 1.0, 1.0, {0.0, 0.0}};
+    const Polygon diamond{{2, 1}, {3, 2}, {2, 3}, {1, 2}};
+    MeshSummary s = build_and_check(g, diamond);
+    CHECK_NEAR(s.fluid_area, 14.0, 1e-13);
+    CHECK_NEAR(s.wall_length, 4.0 * std::sqrt(2.0), 1e-13);
+    // A perturbation far below the tolerance resolves to the same mesh.
+    Polygon nudged = diamond;
+    for (Vec2& v : nudged) v = add(v, {1e-13, 1e-13});
+    s = build_and_check(g, nudged);
+    CHECK_NEAR(s.fluid_area, 14.0, 1e-9);
+    CHECK_NEAR(norm(s.wall_an), 0.0, 1e-12);
+}
+
+void test_rejections() {
+    const CartesianGrid g{3, 3, 1.0, 1.0, {0.0, 0.0}};
+    const auto build = [&](const Polygon& solid) {
+        Model model;
+        ModelPart& fluid = model.CreateModelPart("Fluid");
+        try {
+            CutCellBuilder(g).Build(fluid, solid);
+        } catch (...) {
+            CHECK(fluid.NodeIds().empty() && fluid.CellIds().empty() && !fluid.IsTopologyFrozen());
+            throw;
+        }
+    };
+    CHECK_THROWS_WITH("solid polygon: polygon edges 0 and 2 intersect",
+                      build({{0.5, 0.5}, {2.5, 2.5}, {2.5, 0.5}, {0.5, 2.0}}));
+    CHECK_THROWS_WITH("not strictly inside", build({{0.5, 0.5}, {3.0, 0.5}, {2.5, 2.5}}));
+    CHECK_THROWS_WITH("square (1, 1): fluid region has a hole", build({{1.2, 1.2}, {1.8, 1.2}, {1.8, 1.8}, {1.2, 1.8}}));
+    CHECK_THROWS_WITH("square (1, 1): fluid region is disconnected",
+                      build({{0.5, 1.4}, {2.5, 1.4}, {2.5, 1.6}, {0.5, 1.6}}));
+    CHECK_THROWS_WITH("separate open intervals", build({{1.4, 0.5}, {1.6, 0.5}, {1.6, 1.5}, {1.4, 1.5}}));
+    // Apex exactly on the grid line x = 1 with the solid on one side only.
+    CHECK_THROWS_WITH("touches itself", build({{1.0, 1.5}, {1.4, 1.3}, {1.4, 1.7}}));
+
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    fluid.CreateNewNode(1, {0, 0});
+    CHECK_THROWS_WITH("must be empty", CutCellBuilder(g).Build(fluid, std::nullopt));
+    CHECK_THROWS_WITH("not a root", CutCellBuilder(g).Build(fluid.CreateSubModelPart("Sub"), std::nullopt));
+
+    CHECK_THROWS(CartesianGrid(0, 3, 1.0, 1.0, {0, 0}));
+    CHECK_THROWS(CartesianGrid(3, 3, -1.0, 1.0, {0, 0}));
+    CHECK_THROWS(CartesianGrid(3, 3, 1.0, 1.0, {0, 1.0 / 0.0}));
+    CHECK_THROWS_WITH("too small", CutCellBuilder(CartesianGrid(3, 3, 1e-12, 1e-12, {1e6, 0})));
+
+    Model m2;
+    ModelPart& f2 = m2.CreateModelPart("Fluid");
+    const GridCellMap map = CutCellBuilder(g).Build(f2, std::nullopt);
+    CHECK_THROWS(map.CellAt(3, 0));
+    CHECK(map.CellAt(2, 2) == 9u);  // ID = 1 + i + nx * j
+}
+
+}  // namespace
+
+int main() {
+    cfd_test::run("uncut", test_uncut);
+    cfd_test::run("half cut", test_half_cut);
+    cfd_test::run("aligned walls", test_aligned_walls);
+    cfd_test::run("partially aligned wall", test_partially_aligned_wall);
+    cfd_test::run("polygonal cylinder", test_polygonal_cylinder);
+    cfd_test::run("vertices on grid nodes", test_vertices_on_grid_nodes);
+    cfd_test::run("rejections", test_rejections);
+    return cfd_test::summary("test_cut_cell_builder");
+}

@@ -9,7 +9,7 @@ stationary embedded polygon).
 | Stage (spec §10.1) | State |
 |---|---|
 | 1. Foundation: CMake, model/model parts/entities, CTest | done |
-| 2. Geometry: polygon validation, cut-cell builder | — |
+| 2. Geometry: polygon validation, cut-cell builder | done |
 | 3. Physics: ideal gas, Rusanov, wall flux | — |
 | 4. Solver: residual, time step, forward Euler | — |
 | 5. Run interface: JSON, CLI, VTK/CSV | — |
@@ -18,7 +18,7 @@ stationary embedded polygon).
 ## Dependencies
 
 - CMake ≥ 3.20, a C++20 compiler (tested: GCC 13.3, Clang)
-- Boost.Geometry headers (from stage 2): `sudo apt install libboost-dev`
+- Boost.Geometry headers: `sudo apt install libboost-dev`
 - nlohmann_json (from stage 5): `sudo apt install nlohmann-json3-dev`
 
 Dependencies are found with `find_package`; nothing is downloaded during configuration.
@@ -53,6 +53,9 @@ core/include/cfd/core/   one header per class:
   measures.hpp    polygon area/centroid, segment measures
   node.hpp, cell.hpp, face.hpp, condition.hpp   entities (+ CellKind, FaceKind)
   model_part.hpp, model.hpp, cell_field.hpp
+geometry/include/cfd/geometry/   cfd::geometry — polygon validation, subtraction (Boost.Geometry)
+finite_volume/include/cfd/fv/    cfd::fv — CartesianGrid, GridCellMap, CutCellBuilder,
+                                 boundary tags, closure check
 tests/    CTest executables with a small header-only check harness
 ```
 
@@ -66,6 +69,23 @@ tests/    CTest executables with a small header-only check harness
 - Getters on a subpart check membership. Errors: `std::invalid_argument` (bad input),
   `std::out_of_range` (unknown/non-member ID), `std::logic_error` (wrong state).
 
+## Cut-cell mesh (supported geometry)
+
+- No solid, or one simple polygon (either orientation) strictly inside the domain.
+- Per background square the fluid region `C_i \ Ω_s` must be one piece without holes
+  or self-touching points, and each shared grid edge may carry at most one open
+  interval. Walls lying on grid edges are supported and counted once (owned by the
+  fluid side). Everything else is rejected with the square index and the reason.
+- Tolerance: `max(1e-10 · min(dx, dy), 1000 · ε · L)` (L = largest absolute domain
+  coordinate). Vertices within the tolerance are merged, and snapped onto grid lines.
+  Fluid pieces thinner than the tolerance are treated as round-off and dropped; a
+  cell whose area changes by more than `1e-8 · dx · dy` after merging is rejected.
+- Every cell is checked for closure (`|Σ A n| ≤ 1e-12 (dx + dy)`) before any entity is
+  created; on error the model part is left unchanged.
+- IDs: cell `1 + i + nx·j`; nodes, faces and conditions numbered sequentially.
+- Known limitation: a solid vertex exactly on a grid line (not at a grid node) with the
+  solid on one side forms a pinch point and is rejected; move the vertex or the grid.
+
 ## Deviations from the specification
 
 - CMake targets are named `cfd_core`, … with aliases `cfd::core`, … instead of bare
@@ -76,3 +96,8 @@ tests/    CTest executables with a small header-only check harness
   `FullName`, `IsRoot`, `Has*`, `HasSubModelPart`; `Model::HasModelPart`;
   `Cell::GridIndex`; `CellField::IndexOf/IdAt/Size/Values` and an initial value.
 - `CellField<T>` lives in `core` (it depends only on `ModelPart`).
+- `CutCellBuilder::Build` is `const`; the builder stores a copy of the grid.
+  Additions: `CutCellBuilder::Tolerance`, `CartesianGrid::XLine/YLine/SquareArea`,
+  `GridCellMap::Nx/Ny`, and `fv::closure_vector`.
+- Interval end points on grid edges are inserted into the cell polygons as collinear
+  vertices, so every face's nodes are vertices of the polygons of its cells.

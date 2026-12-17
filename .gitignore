@@ -1,0 +1,8 @@
+build/
+build-*/
+out/
+*.vtu
+*.pvd
+.vscode/
+.cache/
+compile_commands.json

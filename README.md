@@ -37,6 +37,14 @@ API documentation (needs Doxygen): `cmake --build build --target docs`, then ope
 
 Sanitizers (GCC/Clang): add `-DCFD_ENABLE_SANITIZERS=ON` (AddressSanitizer + UndefinedBehaviorSanitizer).
 
+## Continuous integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and on pull requests:
+
+- build and test with GCC and Clang, Debug and Release, warnings as errors (`-DCFD_WARNINGS_AS_ERRORS=ON`);
+- Clang with AddressSanitizer + UndefinedBehaviorSanitizer;
+- Doxygen with `-DCFD_DOCS_FAIL_ON_WARNINGS=ON`; the HTML is uploaded as the `api-docs` artifact.
+
 ## Layout
 
 ```

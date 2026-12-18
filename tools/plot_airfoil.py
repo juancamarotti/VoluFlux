@@ -7,7 +7,7 @@ angle of attack comes from the initial velocity. Lift and drag are the solid
 force (diagnostics.csv) rotated into the free-stream axes and divided by
 0.5 rho U^2 c.
 
-usage: plot_airfoil.py examples/naca0012.json [--out figure.png]
+usage: plot_airfoil.py examples/naca0012/naca0012.json [--out figure.png]
 """
 
 import argparse
@@ -31,6 +31,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("config")
     parser.add_argument("--out", help="output PNG (default: <output directory>/airfoil.png)")
+    parser.add_argument("--dpi", type=int, default=130, help="resolution of the PNG (default 130)")
     args = parser.parse_args()
 
     cfg_path = Path(args.config).resolve()
@@ -117,7 +118,7 @@ def main():
 
     fig.tight_layout()
     out = Path(args.out) if args.out else run / "airfoil.png"
-    fig.savefig(out, dpi=130)
+    fig.savefig(out, dpi=args.dpi)
     print(f"wrote {out}; final Cl = {cl[-1]:.4f}, Cd = {cd[-1]:.4f}")
 
 

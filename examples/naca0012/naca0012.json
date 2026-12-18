@@ -529,7 +529,7 @@
     "cfl": 0.4
   },
   "output": {
-    "directory": "out/naca0012",
+    "directory": "out",
     "write_every": 2000
   }
 }

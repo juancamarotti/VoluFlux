@@ -39,16 +39,16 @@ API documentation (needs Doxygen): `cmake --build build --target docs`, then ope
 ## Running
 
 ```sh
-./build/cfd_playground run examples/uniform.json          # uniform flow, no solid
-./build/cfd_playground run examples/sod_shock_tube.json   # Sod tube, x_split on a grid face
-./build/cfd_playground run examples/obstacle.json         # flow past a stationary rectangle
-./build/cfd_playground run examples/naca0012.json         # NACA 0012, Mach 0.4, α = 4° (~1 min in Release)
-./build/cfd_playground run examples/obstacle.json --output-dir /tmp/obstacle
+./build/cfd_playground run examples/uniform/uniform.json          # uniform flow, no solid
+./build/cfd_playground run examples/sod_shock_tube/sod_shock_tube.json   # Sod tube, x_split on a grid face
+./build/cfd_playground run examples/obstacle/obstacle.json         # flow past a stationary rectangle
+./build/cfd_playground run examples/naca0012/naca0012.json         # NACA 0012, Mach 0.4, α = 4° (~1 min in Release)
+./build/cfd_playground run examples/obstacle/obstacle.json --output-dir /tmp/obstacle
 ./build/cfd_playground --help
 ```
 
 Output goes to `output.directory`, resolved against the config file's directory
-(`examples/out/<name>/`): `snapshot_NNNNNN.vtu` (initial, every `write_every` steps,
+(`examples/<name>/out/`): `snapshot_NNNNNN.vtu` (initial, every `write_every` steps,
 final), `run.pvd` (open this in ParaView) and `diagnostics.csv`
 (`step,time,dt,min_density,min_pressure,total_mass,force_x,force_y`; the force is the
 gas pressure on the solid, `Σ_walls p* n A`, with `n` pointing into the solid). Cell fields: `density`,
@@ -89,9 +89,10 @@ finite_volume/include/cfd/fv/    cfd::fv — CartesianGrid, GridCellMap, CutCell
 io/include/cfd/io/               cfd::io — RunConfig, JSON loader, VTK (.vtu/.pvd) and
                                  diagnostics.csv writers
 cli/                             cfd_playground executable (run driver)
-examples/                        uniform, sod_shock_tube, obstacle
+examples/<name>/                 config, README with figures (uniform, sod_shock_tube, obstacle, naca0012)
 tools/                           check_vtu.py (sanity checks), plot_vtu.py (PNG of a field),
-                                 naca_airfoil.py (profile generator), plot_airfoil.py
+                                 naca_airfoil.py (profile generator), plot_airfoil.py,
+                                 plot_examples.py (figures of the example READMEs)
 fluid_dynamics/include/cfd/fluid/  cfd::fluid — Conserved/Primitive states, ideal-gas
                                  conversions and admissibility, normal/Rusanov/slip-wall
                                  fluxes, InadmissibleState exception, BoundarySettings,
@@ -188,31 +189,21 @@ Inspect results: `python3 tools/check_vtu.py out/obstacle/snapshot_000479.vtu`,
 `python3 tools/plot_vtu.py <file.vtu> pressure.png --field pressure --edges`
 (needs matplotlib), or open `run.pvd` in ParaView.
 
-## Airfoil example (NACA 0012, subsonic)
+## Examples
 
-`examples/naca0012.json`: NACA 0012 with chord 1, truncated at 90 % chord (blunt base
-0.029 thick, about 2.3 cells; the builder cannot resolve a sharp trailing edge), in a
-3 × 1.5 domain with dx = dy = 0.0125 (240 × 120 squares), free stream Mach 0.4 at
-α = 4° (the inflow is tilted, the geometry is not), transmissive on all sides,
-`merge_threshold` 0.5, run to t = 8 (the flow travels about 3.8 chord lengths).
+Each example folder holds the config, a README explaining the setup and the physics,
+and figures of the results:
 
-- Mesh: 28278 cells, 150 cut, 90 small cells merged. Smallest fluid fraction 0.0051
-  without merging, 0.503 with it; the initial time step grows from 3.2e-5 to 5.9e-4
-  (18×). 13004 steps, 52 s single-threaded in Release.
-- Result at t = 8: stagnation point at the leading edge (Cp ≈ 0.85), suction peak
-  Cp ≈ −0.85 near 5 % chord on the upper surface, Cl = 0.31, Cd = 0.12.
-- How to read this: Cl is still slowly rising at t = 8 and below the inviscid estimate
-  (2πα / √(1 − M²) ≈ 0.48). The first-order scheme is dissipative, the blunt base
-  carries base drag and spurious entropy (an inviscid Cd should be 0), and
-  transmissive boundaries 0.75 chord from the airfoil do not hold the far-field
-  state. A characteristic far-field condition, a larger domain and a higher-order
-  scheme are needed before the coefficients mean anything quantitatively.
+| Example | Shows |
+|---|---|
+| [uniform](examples/uniform/README.md) | Uniform flow stays exactly uniform (free-stream preservation) |
+| [sod_shock_tube](examples/sod_shock_tube/README.md) | Shock, contact and rarefaction against the exact solution; convergence |
+| [obstacle](examples/obstacle/README.md) | Cut cells, slip walls and wave propagation around a rectangle; force on the solid |
+| [naca0012](examples/naca0012/README.md) | NACA 0012 at Mach 0.4, α = 4° with cell merging; surface Cp, lift and drag |
 
-Other profiles: `python3 tools/naca_airfoil.py --digits 2412 --cut 0.9
---leading-edge 0.8037 0.7513 --into examples/naca0012.json` (writes the polygon into
-the config; keep the base at least about 2 cells thick and the vertices off grid
-lines). Plot: `python3 tools/plot_airfoil.py examples/naca0012.json` (fields, mesh
-close-ups, surface Cp, Cl/Cd history; writes `airfoil.png` in the output directory).
+Regenerate the figures after running the examples: `python3 tools/plot_examples.py`
+(needs matplotlib). `tools/naca_airfoil.py` writes other NACA 4-digit profiles into a
+config.
 
 ## Known limitations
 
@@ -262,7 +253,8 @@ close-ups, surface Cp, Cl/Cd history; writes `airfoil.png` in the output directo
   `p*` becomes negative (spec §6.1), which the solver correctly reports as an error.
 - Extensions beyond v0.2: cell merging (`mesh.merge_threshold`, off by default), the
   solid force columns in `diagnostics.csv`, the NACA 0012 example and
-  `tools/naca_airfoil.py`, `tools/plot_airfoil.py`.
+  `tools/naca_airfoil.py`, `tools/plot_airfoil.py`, `tools/plot_examples.py`, and a
+  folder per example with its own README and figures.
 - Points in `.vtu` files are shared between cells (one per node) instead of duplicated.
 - Verification additions: `cfd::fluid::ExactRiemannSolver` (Toro's exact solver) and
   the Python tools in `tools/`.

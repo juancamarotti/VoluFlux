@@ -22,7 +22,7 @@ add_test(NAME cli_help COMMAND cfd_playground --help)
 foreach(example uniform sod_shock_tube obstacle)
   set(dir ${CMAKE_CURRENT_BINARY_DIR}/example_output/${example})
   add_test(NAME cli_run_${example}
-           COMMAND cfd_playground run ${CMAKE_SOURCE_DIR}/examples/${example}.json --output-dir ${dir})
+           COMMAND cfd_playground run ${CMAKE_SOURCE_DIR}/examples/${example}/${example}.json --output-dir ${dir})
   set_tests_properties(cli_run_${example} PROPERTIES FIXTURES_SETUP run_${example})
   add_test(NAME cli_output_${example}
            COMMAND ${CMAKE_COMMAND} -DDIR=${dir} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_run_output.cmake)

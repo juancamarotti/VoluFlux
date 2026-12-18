@@ -1,0 +1,201 @@
+#include "cfd/io/config_loader.hpp"
+
+#include <cmath>
+#include <fstream>
+#include <initializer_list>
+#include <nlohmann/json.hpp>
+#include <sstream>
+
+#include "cfd/io/config_error.hpp"
+
+namespace cfd::io {
+namespace {
+
+using json = nlohmann::json;
+
+/// @brief Throw ConfigError for the entry at `path`.
+[[noreturn]] void fail(const std::string& path, const std::string& message) { throw ConfigError(path + ": " + message); }
+
+/// @brief `parent.key`, or `key` at the top level.
+std::string join(const std::string& parent, const std::string& key) { return parent.empty() ? key : parent + "." + key; }
+
+/// @brief Throw unless `j` is an object containing only `allowed` keys.
+void require_object(const json& j, const std::string& path, std::initializer_list<const char*> allowed) {
+    if (!j.is_object()) fail(path.empty() ? "(top level)" : path, "expected an object");
+    for (const auto& item : j.items()) {
+        bool known = false;
+        for (const char* key : allowed) known = known || item.key() == key;
+        if (!known) fail(join(path, item.key()), "unknown key");
+    }
+}
+
+/// @brief Required member `key` of object `j`. Returns a pointer (not a
+///        reference) to avoid GCC's -Wdangling-reference false positive.
+const json* member(const json& j, const std::string& path, const char* key) {
+    if (!j.contains(key)) fail(join(path, key), "missing required entry");
+    return &j.at(key);
+}
+
+/// @brief Finite number.
+double number(const json& j, const std::string& path) {
+    if (!j.is_number()) fail(path, "expected a number");
+    const double v = j.get<double>();
+    if (!std::isfinite(v)) fail(path, "expected a finite number");
+    return v;
+}
+
+/// @brief Finite number > 0.
+double positive(const json& j, const std::string& path) {
+    const double v = number(j, path);
+    if (!(v > 0.0)) fail(path, "must be greater than 0");
+    return v;
+}
+
+/// @brief Integer >= 1.
+std::size_t count(const json& j, const std::string& path) {
+    if (!j.is_number_integer()) fail(path, "expected an integer");
+    if (j.get<long long>() < 1) fail(path, "must be at least 1");
+    return j.get<std::size_t>();
+}
+
+/// @brief String.
+std::string text(const json& j, const std::string& path) {
+    if (!j.is_string()) fail(path, "expected a string");
+    return j.get<std::string>();
+}
+
+/// @brief String that must equal one of `choices`; returns its index.
+std::size_t choice(const json& j, const std::string& path, std::initializer_list<const char*> choices) {
+    const std::string value = text(j, path);
+    std::size_t k = 0;
+    std::string expected;
+    for (const char* c : choices) {
+        if (value == c) return k;
+        expected += (k++ ? ", " : "") + std::string(c);
+    }
+    fail(path, "unknown value '" + value + "' (expected: " + expected + ")");
+}
+
+/// @brief Array of two finite numbers.
+Vec2 vec2(const json& j, const std::string& path) {
+    if (!j.is_array() || j.size() != 2) fail(path, "expected an array of two numbers");
+    return {number(j[0], path + "[0]"), number(j[1], path + "[1]")};
+}
+
+/// @brief Flow state object `{rho, velocity, pressure}`.
+fluid::Primitive flow_state(const json& j, const std::string& path, bool allow_type) {
+    if (allow_type)
+        require_object(j, path, {"type", "rho", "velocity", "pressure"});
+    else
+        require_object(j, path, {"rho", "velocity", "pressure"});
+    const Vec2 u = vec2(*member(j, path, "velocity"), join(path, "velocity"));
+    return {positive(*member(j, path, "rho"), join(path, "rho")), u[0], u[1],
+            positive(*member(j, path, "pressure"), join(path, "pressure"))};
+}
+
+}  // namespace
+
+RunConfig parse_run_config(const std::string& json_text, const std::filesystem::path& base_dir) {
+    json root;
+    try {
+        root = json::parse(json_text);
+    } catch (const json::parse_error& e) {
+        throw ConfigError(std::string("invalid JSON: ") + e.what());
+    }
+    require_object(root, "", {"schema_version", "application", "solver", "mesh", "geometry", "gas", "initial",
+                              "boundaries", "time", "output"});
+    RunConfig cfg;
+
+    const json& version = *member(root, "", "schema_version");
+    if (!version.is_number_integer() || version.get<long long>() != 1)
+        fail("schema_version", "unsupported schema version (expected 1)");
+    choice(*member(root, "", "application"), "application", {"fluid_dynamics"});
+
+    const json& solver = *member(root, "", "solver");
+    require_object(solver, "solver", {"type", "flux", "integrator"});
+    choice(*member(solver, "solver", "type"), "solver.type", {"compressible_euler"});
+    choice(*member(solver, "solver", "flux"), "solver.flux", {"rusanov"});
+    choice(*member(solver, "solver", "integrator"), "solver.integrator", {"forward_euler"});
+
+    const json& mesh = *member(root, "", "mesh");
+    require_object(mesh, "mesh", {"nx", "ny", "dx", "dy", "origin"});
+    cfg.mesh.nx = count(*member(mesh, "mesh", "nx"), "mesh.nx");
+    cfg.mesh.ny = count(*member(mesh, "mesh", "ny"), "mesh.ny");
+    cfg.mesh.dx = positive(*member(mesh, "mesh", "dx"), "mesh.dx");
+    cfg.mesh.dy = positive(*member(mesh, "mesh", "dy"), "mesh.dy");
+    cfg.mesh.origin = vec2(*member(mesh, "mesh", "origin"), "mesh.origin");
+
+    if (root.contains("geometry") && !root.at("geometry").is_null()) {
+        const json& g = root.at("geometry");
+        require_object(g, "geometry", {"type", "vertices"});
+        choice(*member(g, "geometry", "type"), "geometry.type", {"polygon"});
+        const json& vertices = *member(g, "geometry", "vertices");
+        if (!vertices.is_array() || vertices.size() < 3)
+            fail("geometry.vertices", "expected an array of at least three [x, y] points");
+        Polygon polygon;
+        for (std::size_t k = 0; k < vertices.size(); ++k)
+            polygon.push_back(vec2(vertices[k], "geometry.vertices[" + std::to_string(k) + "]"));
+        cfg.solid = std::move(polygon);
+    }
+
+    if (root.contains("gas")) {
+        const json& gas = root.at("gas");
+        require_object(gas, "gas", {"gamma"});
+        if (gas.contains("gamma")) {
+            cfg.gamma = number(gas.at("gamma"), "gas.gamma");
+            if (!(cfg.gamma > 1.0)) fail("gas.gamma", "must be greater than 1");
+        }
+    }
+
+    const json& init = *member(root, "", "initial");
+    if (!init.is_object()) fail("initial", "expected an object");
+    if (choice(*member(init, "initial", "type"), "initial.type", {"uniform", "riemann_x"}) == 0) {
+        cfg.initial.type = RunConfig::InitialType::Uniform;
+        cfg.initial.state = flow_state(init, "initial", true);
+    } else {
+        cfg.initial.type = RunConfig::InitialType::RiemannX;
+        require_object(init, "initial", {"type", "x_split", "left", "right"});
+        cfg.initial.x_split = number(*member(init, "initial", "x_split"), "initial.x_split");
+        cfg.initial.left = flow_state(*member(init, "initial", "left"), "initial.left", false);
+        cfg.initial.right = flow_state(*member(init, "initial", "right"), "initial.right", false);
+    }
+
+    const json& bc = *member(root, "", "boundaries");
+    require_object(bc, "boundaries", {"left", "right", "bottom", "top"});
+    for (const char* side : {"left", "right", "bottom", "top"}) {
+        const std::string path = std::string("boundaries.") + side;
+        cfg.boundaries[side] = choice(*member(bc, "boundaries", side), path, {"transmissive", "slip_wall"}) == 0
+                                   ? fluid::BoundaryType::Transmissive
+                                   : fluid::BoundaryType::SlipWall;
+    }
+
+    const json& time = *member(root, "", "time");
+    require_object(time, "time", {"end", "cfl"});
+    cfg.end_time = positive(*member(time, "time", "end"), "time.end");
+    if (time.contains("cfl")) {
+        cfg.cfl = positive(time.at("cfl"), "time.cfl");
+        if (cfg.cfl > 1.0) fail("time.cfl", "must not exceed 1");
+    }
+
+    const json& out = *member(root, "", "output");
+    require_object(out, "output", {"directory", "write_every"});
+    const std::filesystem::path dir = text(*member(out, "output", "directory"), "output.directory");
+    if (dir.empty()) fail("output.directory", "must not be empty");
+    cfg.output.directory = (dir.is_absolute() ? dir : base_dir / dir).lexically_normal();
+    cfg.output.write_every = count(*member(out, "output", "write_every"), "output.write_every");
+    return cfg;
+}
+
+RunConfig load_run_config(const std::filesystem::path& file) {
+    std::ifstream in(file);
+    if (!in) throw ConfigError(file.string() + ": cannot open configuration file");
+    std::ostringstream text;
+    text << in.rdbuf();
+    try {
+        return parse_run_config(text.str(), std::filesystem::absolute(file).parent_path());
+    } catch (const ConfigError& e) {
+        throw ConfigError(file.string() + ": " + e.what());
+    }
+}
+
+}  // namespace cfd::io

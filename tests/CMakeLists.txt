@@ -14,3 +14,39 @@ cfd_add_test(test_geometry cfd::geometry)
 cfd_add_test(test_cut_cell_builder cfd::finite_volume)
 cfd_add_test(test_euler_physics cfd::fluid_dynamics)
 cfd_add_test(test_euler_solver cfd::fluid_dynamics cfd::finite_volume)
+cfd_add_test(test_io cfd::io cfd::finite_volume)
+target_compile_definitions(test_io PRIVATE CFD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/io_output")
+
+# Command-line integration: examples run, write output, and bad input fails cleanly.
+add_test(NAME cli_help COMMAND cfd_playground --help)
+foreach(example uniform sod_shock_tube obstacle)
+  set(dir ${CMAKE_CURRENT_BINARY_DIR}/example_output/${example})
+  add_test(NAME cli_run_${example}
+           COMMAND cfd_playground run ${CMAKE_SOURCE_DIR}/examples/${example}.json --output-dir ${dir})
+  set_tests_properties(cli_run_${example} PROPERTIES FIXTURES_SETUP run_${example})
+  add_test(NAME cli_output_${example}
+           COMMAND ${CMAKE_COMMAND} -DDIR=${dir} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_run_output.cmake)
+  set_tests_properties(cli_output_${example} PROPERTIES FIXTURES_REQUIRED run_${example})
+endforeach()
+
+# name | config | expected stderr pattern
+set(cli_failures
+  "unknown_flux|data/unknown_flux.json|solver.flux: unknown value 'hllc'"
+  "unknown_boundary|data/unknown_boundary.json|boundaries.top: unknown value 'inflow'"
+  "invalid_json|data/invalid_json.json|invalid JSON"
+  "missing_entry|data/missing_entry.json|mesh.dx: missing required entry"
+  "bad_geometry|data/bad_geometry.json|solid polygon: polygon edges 0 and 2 intersect"
+  "missing_file|data/does_not_exist.json|cannot open configuration file")
+foreach(entry ${cli_failures})
+  string(REPLACE "|" ";" parts "${entry}")
+  list(GET parts 0 name)
+  list(GET parts 1 config)
+  list(GET parts 2 pattern)
+  add_test(NAME cli_rejects_${name}
+           COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:cfd_playground>
+                   -DARGS=run\;${CMAKE_CURRENT_SOURCE_DIR}/${config}\;--output-dir\;${CMAKE_CURRENT_BINARY_DIR}/rejected
+                   -DEXPECT_CODE=1 -DPATTERN=${pattern} -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_failure.cmake)
+endforeach()
+add_test(NAME cli_rejects_usage
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:cfd_playground> -DARGS=frobnicate -DEXPECT_CODE=2
+                 -DPATTERN=usage -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_failure.cmake)

@@ -1,0 +1,93 @@
+#include "cfd/io/vtk_writer.hpp"
+
+#include <fstream>
+#include <limits>
+#include <stdexcept>
+#include <unordered_map>
+
+#include "cfd/fluid/ideal_gas.hpp"
+
+namespace cfd::io {
+namespace {
+
+/// @brief Open `file` for writing with full double precision.
+std::ofstream open_output(const std::filesystem::path& file) {
+    std::ofstream out(file);
+    if (!out) throw std::runtime_error(file.string() + ": cannot open for writing");
+    out.precision(std::numeric_limits<double>::max_digits10);
+    return out;
+}
+
+/// @brief Throw if the stream failed.
+void check(const std::ofstream& out, const std::filesystem::path& file) {
+    if (!out) throw std::runtime_error(file.string() + ": write failed");
+}
+
+}  // namespace
+
+void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const fluid::FluidSolution& solution,
+               double gamma, double square_area) {
+    const auto& node_ids = fluid.NodeIds();
+    const auto& cell_ids = fluid.CellIds();
+    std::unordered_map<NodeId, std::size_t> point_index;
+    point_index.reserve(node_ids.size());
+    for (std::size_t k = 0; k < node_ids.size(); ++k) point_index.emplace(node_ids[k], k);
+
+    std::vector<fluid::Primitive> W;
+    W.reserve(cell_ids.size());
+    for (CellId id : cell_ids) W.push_back(fluid::to_primitive(solution.State(id), gamma));
+
+    std::ofstream out = open_output(file);
+    out << "<?xml version=\"1.0\"?>\n"
+        << "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\"LittleEndian\" header_type=\"UInt64\">\n"
+        << "<UnstructuredGrid>\n<Piece NumberOfPoints=\"" << node_ids.size() << "\" NumberOfCells=\""
+        << cell_ids.size() << "\">\n";
+
+    out << "<Points>\n<DataArray type=\"Float64\" NumberOfComponents=\"3\" format=\"ascii\">\n";
+    for (NodeId id : node_ids) {
+        const Vec2& x = fluid.GetNode(id).Coordinates();
+        out << x[0] << ' ' << x[1] << " 0\n";
+    }
+    out << "</DataArray>\n</Points>\n<Cells>\n<DataArray type=\"Int64\" Name=\"connectivity\" format=\"ascii\">\n";
+    for (CellId id : cell_ids) {
+        for (NodeId n : fluid.GetCell(id).NodeIds()) out << point_index.at(n) << ' ';
+        out << '\n';
+    }
+    out << "</DataArray>\n<DataArray type=\"Int64\" Name=\"offsets\" format=\"ascii\">\n";
+    std::size_t offset = 0;
+    for (CellId id : cell_ids) out << (offset += fluid.GetCell(id).NodeIds().size()) << '\n';
+    out << "</DataArray>\n<DataArray type=\"UInt8\" Name=\"types\" format=\"ascii\">\n";
+    for (std::size_t k = 0; k < cell_ids.size(); ++k) out << "7\n";  // VTK_POLYGON
+    out << "</DataArray>\n</Cells>\n";
+
+    out << "<CellData Scalars=\"density\" Vectors=\"velocity\">\n";
+    const auto scalar = [&](const char* name, auto&& value) {
+        out << "<DataArray type=\"Float64\" Name=\"" << name << "\" format=\"ascii\">\n";
+        for (std::size_t k = 0; k < cell_ids.size(); ++k) out << value(k) << '\n';
+        out << "</DataArray>\n";
+    };
+    scalar("density", [&](std::size_t k) { return W[k].rho; });
+    out << "<DataArray type=\"Float64\" Name=\"velocity\" NumberOfComponents=\"3\" format=\"ascii\">\n";
+    for (const fluid::Primitive& w : W) out << w.u << ' ' << w.v << " 0\n";
+    out << "</DataArray>\n";
+    scalar("pressure", [&](std::size_t k) { return W[k].p; });
+    scalar("total_energy_density", [&](std::size_t k) { return solution.State(cell_ids[k])[3]; });
+    scalar("fluid_fraction", [&](std::size_t k) { return fluid.GetCell(cell_ids[k]).Area() / square_area; });
+    out << "<DataArray type=\"Int64\" Name=\"cell_id\" format=\"ascii\">\n";
+    for (CellId id : cell_ids) out << id << '\n';
+    out << "</DataArray>\n<DataArray type=\"UInt8\" Name=\"cell_kind\" format=\"ascii\">\n";
+    for (CellId id : cell_ids) out << (fluid.GetCell(id).Kind() == CellKind::Cut ? 1 : 0) << '\n';
+    out << "</DataArray>\n</CellData>\n</Piece>\n</UnstructuredGrid>\n</VTKFile>\n";
+    check(out, file);
+}
+
+void write_pvd(const std::filesystem::path& file, const std::vector<std::pair<double, std::string>>& snapshots) {
+    std::ofstream out = open_output(file);
+    out << "<?xml version=\"1.0\"?>\n<VTKFile type=\"Collection\" version=\"0.1\">\n<Collection>\n";
+    for (const auto& [time, name] : snapshots)
+        out << "<DataSet timestep=\"" << time << "\" part=\"0\" file=\"" << name << "\"/>\n";
+    out << "</Collection>\n</VTKFile>\n";
+    check(out, file);
+}
+
+}  // namespace cfd::io

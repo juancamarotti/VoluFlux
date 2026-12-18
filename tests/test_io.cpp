@@ -1,0 +1,173 @@
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "cfd/core/model.hpp"
+#include "cfd/fluid/ideal_gas.hpp"
+#include "cfd/io/config_error.hpp"
+#include "cfd/io/config_loader.hpp"
+#include "cfd/io/diagnostics.hpp"
+#include "cfd/io/diagnostics_writer.hpp"
+#include "cfd/io/vtk_writer.hpp"
+#include "test_meshes.hpp"
+#include "test_support.hpp"
+
+using namespace cfd;
+namespace fs = std::filesystem;
+
+namespace {
+
+const char* kValid = R"({
+  "schema_version": 1,
+  "application": "fluid_dynamics",
+  "solver": {"type": "compressible_euler", "flux": "rusanov", "integrator": "forward_euler"},
+  "mesh": {"nx": 40, "ny": 20, "dx": 0.025, "dy": 0.025, "origin": [0.0, 0.0]},
+  "geometry": {"type": "polygon", "vertices": [[0.41,0.16],[0.56,0.16],[0.56,0.34],[0.41,0.34]]},
+  "gas": {"gamma": 1.4},
+  "initial": {"type": "riemann_x", "x_split": 0.5,
+              "left": {"rho": 1.0, "velocity": [0.0, 0.0], "pressure": 1.0},
+              "right": {"rho": 0.125, "velocity": [0.5, -0.1], "pressure": 0.1}},
+  "boundaries": {"left": "transmissive", "right": "slip_wall", "bottom": "transmissive", "top": "slip_wall"},
+  "time": {"end": 0.1, "cfl": 0.4},
+  "output": {"directory": "out/run", "write_every": 10}
+})";
+
+/// @brief kValid with `from` replaced by `to` (must occur).
+std::string edited(const std::string& from, const std::string& to) {
+    std::string s = kValid;
+    const auto pos = s.find(from);
+    CHECK(pos != std::string::npos);
+    return pos == std::string::npos ? s : s.replace(pos, from.size(), to);
+}
+
+std::string read_file(const fs::path& p) {
+    std::ifstream in(p);
+    std::ostringstream s;
+    s << in.rdbuf();
+    return s.str();
+}
+
+std::size_t occurrences(const std::string& text, const std::string& what) {
+    std::size_t n = 0;
+    for (auto pos = text.find(what); pos != std::string::npos; pos = text.find(what, pos + what.size())) ++n;
+    return n;
+}
+
+void test_parse_valid() {
+    const io::RunConfig c = io::parse_run_config(kValid, "/base/dir");
+    CHECK(c.mesh.nx == 40 && c.mesh.ny == 20 && c.mesh.dx == 0.025);
+    CHECK(c.solid && c.solid->size() == 4 && (*c.solid)[1][0] == 0.56);
+    CHECK(c.initial.type == io::RunConfig::InitialType::RiemannX && c.initial.x_split == 0.5);
+    CHECK(c.initial.right.rho == 0.125 && c.initial.right.u == 0.5 && c.initial.right.v == -0.1);
+    CHECK(c.boundaries.at("right") == fluid::BoundaryType::SlipWall);
+    CHECK(c.boundaries.at("left") == fluid::BoundaryType::Transmissive);
+    CHECK(c.end_time == 0.1 && c.cfl == 0.4 && c.output.write_every == 10);
+    CHECK(c.output.directory == fs::path("/base/dir/out/run"));
+    // Absolute output paths are kept; geometry null and default gamma.
+    const io::RunConfig d = io::parse_run_config(
+        edited(R"("out/run")", R"("/abs/out")").replace(0, 0, ""), "/base");
+    CHECK(d.output.directory == fs::path("/abs/out"));
+    const io::RunConfig e = io::parse_run_config(
+        edited(R"("geometry": {"type": "polygon", "vertices": [[0.41,0.16],[0.56,0.16],[0.56,0.34],[0.41,0.34]]},)",
+               R"("geometry": null,)"),
+        "/base");
+    CHECK(!e.solid);
+    const io::RunConfig f = io::parse_run_config(edited(R"("gas": {"gamma": 1.4},)", ""), "/base");
+    CHECK(f.gamma == fluid::kDefaultGamma);
+}
+
+void test_parse_errors() {
+    const auto parse = [](const std::string& text) { return io::parse_run_config(text, "/base"); };
+    CHECK_THROWS_WITH("solver.flux: unknown value 'hllc' (expected: rusanov)",
+                      parse(edited(R"("rusanov")", R"("hllc")")));
+    CHECK_THROWS_WITH("solver.type: unknown value", parse(edited(R"("compressible_euler")", R"("incompressible")")));
+    CHECK_THROWS_WITH("solver.integrator: unknown value", parse(edited(R"("forward_euler")", R"("rk4")")));
+    CHECK_THROWS_WITH("boundaries.right: unknown value 'outflow' (expected: transmissive, slip_wall)",
+                      parse(edited(R"("right": "slip_wall")", R"("right": "outflow")")));
+    CHECK_THROWS_WITH("initial.type: unknown value", parse(edited(R"("riemann_x")", R"("vortex")")));
+    CHECK_THROWS_WITH("schema_version", parse(edited(R"("schema_version": 1)", R"("schema_version": 2)")));
+    CHECK_THROWS_WITH("mesh.nx: must be at least 1", parse(edited(R"("nx": 40)", R"("nx": 0)")));
+    CHECK_THROWS_WITH("mesh.nx: expected an integer", parse(edited(R"("nx": 40)", R"("nx": 4.5)")));
+    CHECK_THROWS_WITH("mesh.dx: must be greater than 0", parse(edited(R"("dx": 0.025)", R"("dx": -1)")));
+    CHECK_THROWS_WITH("mesh.origin: expected an array of two numbers", parse(edited("[0.0, 0.0]}", "[0.0]}")));
+    CHECK_THROWS_WITH("initial.right.rho: must be greater than 0", parse(edited(R"("rho": 0.125)", R"("rho": -1)")));
+    CHECK_THROWS_WITH("gas.gamma: must be greater than 1", parse(edited(R"("gamma": 1.4)", R"("gamma": 1.0)")));
+    CHECK_THROWS_WITH("time.cfl: must not exceed 1", parse(edited(R"("cfl": 0.4)", R"("cfl": 1.5)")));
+    CHECK_THROWS_WITH("time.end: missing required entry", parse(edited(R"("end": 0.1, )", "")));
+    CHECK_THROWS_WITH("mesh.nz: unknown key", parse(edited(R"("nx": 40)", R"("nx": 40, "nz": 1)")));
+    CHECK_THROWS_WITH("geometry.vertices[1]: expected an array of two numbers", parse(edited("[0.56,0.16]", "[0.56]")));
+    CHECK_THROWS_WITH("invalid JSON", parse("{\"schema_version\": 1"));
+    CHECK_THROWS_WITH("(top level): expected an object", parse("[1, 2]"));
+    // load_run_config names the file.
+    CHECK_THROWS_WITH("cannot open configuration file", io::load_run_config("/nonexistent/config.json"));
+    bool typed = false;
+    try {
+        parse(edited(R"("rusanov")", R"("hllc")"));
+    } catch (const io::ConfigError&) {
+        typed = true;
+    }
+    CHECK(typed);
+}
+
+void test_load_resolves_relative_output() {
+    const fs::path dir = fs::path(CFD_TEST_OUTPUT_DIR) / "config";
+    fs::create_directories(dir);
+    std::ofstream(dir / "run.json") << kValid;
+    const io::RunConfig c = io::load_run_config(dir / "run.json");
+    CHECK(c.output.directory == (fs::absolute(dir) / "out/run").lexically_normal());
+}
+
+void test_writers() {
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    cfd_test::build_two_cell_mesh(fluid);
+    fluid::FluidSolution s(fluid);
+    s.State(101) = fluid::to_conserved({1.0, 0.5, -0.25, 1.0}, 1.4);
+    s.State(205) = fluid::to_conserved({0.5, 0.0, 0.0, 0.2}, 1.4);
+
+    const io::Diagnostics d = io::compute_diagnostics(fluid, s, 1.4);
+    CHECK_NEAR(d.min_density, 0.5, 1e-15);
+    CHECK_NEAR(d.min_pressure, 0.2, 1e-14);
+    CHECK_NEAR(d.total_mass, 1.5, 1e-15);  // unit areas
+
+    const fs::path dir = fs::path(CFD_TEST_OUTPUT_DIR) / "writers";
+    fs::create_directories(dir);
+    io::write_vtu(dir / "s.vtu", fluid, s, 1.4, 2.0);  // reference area 2: fluid fraction 0.5
+    const std::string vtu = read_file(dir / "s.vtu");
+    CHECK(vtu.find(R"(NumberOfPoints="6" NumberOfCells="2")") != std::string::npos);
+    for (const char* name : {"density", "velocity", "pressure", "total_energy_density", "fluid_fraction", "cell_id",
+                             "cell_kind"})
+        CHECK(vtu.find(std::string("Name=\"") + name + "\"") != std::string::npos);
+    CHECK(vtu.find("0.5 -0.25 0\n") != std::string::npos);                // velocity with z = 0
+    CHECK(vtu.find("0 1 2 3 \n1 4 5 2 \n") != std::string::npos);        // connectivity (node order)
+    CHECK(vtu.find(">\n4\n8\n</DataArray>") != std::string::npos);      // offsets
+    CHECK(occurrences(vtu, "</DataArray>") == 11);  // points, 3 cell arrays, 7 fields
+    CHECK(vtu.find(">\n0.5\n0.5\n</DataArray>") != std::string::npos);  // fluid fraction
+
+    io::write_pvd(dir / "run.pvd", {{0.0, "a.vtu"}, {0.25, "b.vtu"}});
+    const std::string pvd = read_file(dir / "run.pvd");
+    CHECK(pvd.find(R"(<DataSet timestep="0.25" part="0" file="b.vtu"/>)") != std::string::npos);
+
+    {
+        io::DiagnosticsWriter w(dir / "diagnostics.csv");
+        w.Append(0, 0.0, 0.0, d);
+        w.Append(1, 0.125, 0.125, d);
+    }
+    const std::string csv = read_file(dir / "diagnostics.csv");
+    CHECK(csv.rfind("step,time,dt,min_density,min_pressure,total_mass\n0,0,0,0.5,", 0) == 0);
+    CHECK(occurrences(csv, "\n") == 3);
+
+    CHECK_THROWS_WITH("cannot open", io::write_vtu("/nonexistent/dir/s.vtu", fluid, s, 1.4, 1.0));
+    CHECK_THROWS_WITH("cannot open", io::DiagnosticsWriter("/nonexistent/dir/d.csv"));
+}
+
+}  // namespace
+
+int main() {
+    cfd_test::run("parse valid", test_parse_valid);
+    cfd_test::run("parse errors", test_parse_errors);
+    cfd_test::run("relative output", test_load_resolves_relative_output);
+    cfd_test::run("writers", test_writers);
+    return cfd_test::summary("test_io");
+}

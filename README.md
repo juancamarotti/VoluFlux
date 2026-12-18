@@ -12,14 +12,14 @@ stationary embedded polygon).
 | 2. Geometry: polygon validation, cut-cell builder | done |
 | 3. Physics: ideal gas, Rusanov, wall flux | done |
 | 4. Solver: residual, time step, forward Euler | done |
-| 5. Run interface: JSON, CLI, VTK/CSV | — |
+| 5. Run interface: JSON, CLI, VTK/CSV | done |
 | 6. Verification and docs | — |
 
 ## Dependencies
 
 - CMake ≥ 3.20, a C++20 compiler (tested: GCC 13.3, Clang)
 - Boost.Geometry headers: `sudo apt install libboost-dev`
-- nlohmann_json (from stage 5): `sudo apt install nlohmann-json3-dev`
+- nlohmann_json: `sudo apt install nlohmann-json3-dev`
 
 Dependencies are found with `find_package`; nothing is downloaded during configuration.
 For a non-system install, pass `-DCMAKE_PREFIX_PATH=<prefix>`.
@@ -34,6 +34,32 @@ ctest --test-dir build --output-on-failure
 
 API documentation (needs Doxygen): `cmake --build build --target docs`, then open
 `build/docs/html/index.html`.
+
+## Running
+
+```sh
+./build/cfd_playground run examples/uniform.json          # uniform flow, no solid
+./build/cfd_playground run examples/sod_shock_tube.json   # Sod tube, x_split on a grid face
+./build/cfd_playground run examples/obstacle.json         # flow past a stationary rectangle
+./build/cfd_playground run examples/obstacle.json --output-dir /tmp/obstacle
+./build/cfd_playground --help
+```
+
+Output goes to `output.directory`, resolved against the config file's directory
+(`examples/out/<name>/`): `snapshot_NNNNNN.vtu` (initial, every `write_every` steps,
+final), `run.pvd` (open this in ParaView) and `diagnostics.csv`
+(`step,time,dt,min_density,min_pressure,total_mass`). Cell fields: `density`,
+`velocity`, `pressure`, `total_energy_density`, `fluid_fraction`, `cell_id`, `cell_kind`.
+Exit status: 0 success, 1 invalid configuration or failed run, 2 usage error.
+
+With a multi-configuration generator (Visual Studio) the executable is in
+`build/<Config>/cfd_playground.exe`.
+
+Configuration (schema_version 1): see `examples/`. Unknown keys and unknown solver,
+flux, integrator, boundary or initial-condition names are rejected with the JSON path
+of the entry. `gas.gamma` defaults to 1.4 and `time.cfl` to 0.4 (must be in (0, 1]).
+Initial conditions: `uniform` (`rho`, `velocity`, `pressure`) and `riemann_x`
+(`x_split`, `left`, `right`), evaluated at the cell's fluid centroid.
 
 Sanitizers (GCC/Clang): add `-DCFD_ENABLE_SANITIZERS=ON` (AddressSanitizer + UndefinedBehaviorSanitizer).
 
@@ -56,6 +82,10 @@ core/include/cfd/core/   one header per class:
 geometry/include/cfd/geometry/   cfd::geometry — polygon validation, subtraction (Boost.Geometry)
 finite_volume/include/cfd/fv/    cfd::fv — CartesianGrid, GridCellMap, CutCellBuilder,
                                  boundary tags, closure check
+io/include/cfd/io/               cfd::io — RunConfig, JSON loader, VTK (.vtu/.pvd) and
+                                 diagnostics.csv writers
+cli/                             cfd_playground executable (run driver)
+examples/                        uniform, sod_shock_tube, obstacle
 fluid_dynamics/include/cfd/fluid/  cfd::fluid — Conserved/Primitive states, ideal-gas
                                  conversions and admissibility, normal/Rusanov/slip-wall
                                  fluxes, InadmissibleState exception, BoundarySettings,
@@ -128,5 +158,11 @@ tests/    CTest executables with a small header-only check harness
 - The worked one-step regression is run on a full 3×3 mesh: only the centre cell and
   its open neighbours carry the prescribed states, other cells are at rest so that
   distant walls stay admissible.
+- Command line: optional `--output-dir <dir>` overrides the configured output directory
+  (used by the tests so example runs do not write into the source tree).
+- The obstacle example uses inflow velocity 0.5 instead of 1.0: with an impulsive start
+  at 1.0 the rear face of the obstacle sees `u·n = -1` and the approximate wall pressure
+  `p*` becomes negative (spec §6.1), which the solver correctly reports as an error.
+- Points in `.vtu` files are shared between cells (one per node) instead of duplicated.
 - Interval end points on grid edges are inserted into the cell polygons as collinear
   vertices, so every face's nodes are vertices of the polygons of its cells.

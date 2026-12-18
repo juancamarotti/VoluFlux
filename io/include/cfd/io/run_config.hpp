@@ -13,6 +13,7 @@
 #include "cfd/fluid/compressible/solver_options.hpp"
 #include "cfd/fluid/compressible/ideal_gas.hpp"
 #include "cfd/fluid/compressible/primitive.hpp"
+#include "cfd/fluid/incompressible/incompressible_boundaries.hpp"
 #include "cfd/fluid/incompressible/incompressible_options.hpp"
 
 namespace cfd::io {
@@ -30,7 +31,7 @@ struct RunConfig {
     struct Incompressible {
         fluid::incompressible::IncompressibleOptions options;  ///< Density, viscosity, tolerances.
         Vec2 initial_velocity{0.0, 0.0};                         ///< Uniform initial velocity.
-        std::map<std::string, Vec2> wall_velocities;             ///< left/right/bottom/top wall velocity.
+        fluid::incompressible::IncompressibleBoundaries boundaries;  ///< left/right/bottom/top conditions.
     };
 
     /// @brief Background grid (`mesh` section).

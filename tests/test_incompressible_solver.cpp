@@ -191,13 +191,13 @@ void test_invalid_input() {
     Box b(8), solid(16, circle(0.503, 0.511, 0.23, 32));
     WallVelocities missing;
     for (const char* side : {"left", "right", "bottom"}) missing.Set(side, {0.0, 0.0});
-    CHECK_THROWS_WITH("no wall velocity for boundary tag 'top'", IncompressibleSolver(*b.fluid, missing, {}));
+    CHECK_THROWS_WITH("no boundary condition for tag 'top'", IncompressibleSolver(*b.fluid, missing, {}));
     WallVelocities leaking = walls();
     leaking.Set("top", {0.0, 1.0});
     CHECK_THROWS_WITH("walls are impermeable", IncompressibleSolver(*b.fluid, leaking, {}));
     WallVelocities spinning = walls();
     spinning.Set("solid_wall", {1.0, 0.0});
-    CHECK_THROWS_WITH("embedded wall 'solid_wall' must be stationary", IncompressibleSolver(*solid.fluid, spinning, {}));
+    CHECK_THROWS_WITH("embedded wall 'solid_wall' must be a stationary wall", IncompressibleSolver(*solid.fluid, spinning, {}));
     CHECK_THROWS_WITH("density must be positive", IncompressibleSolver(*b.fluid, walls(), {.density = 0.0}));
     CHECK_THROWS_WITH("viscosity must be non-negative", IncompressibleSolver(*b.fluid, walls(), {.viscosity = -1.0}));
     IncompressibleSolver solver(*b.fluid, walls(1.0), {});

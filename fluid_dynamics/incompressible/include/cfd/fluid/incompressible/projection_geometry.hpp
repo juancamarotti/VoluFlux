@@ -21,7 +21,9 @@ struct ProjectionFace {
     Vec2 from_owner;        ///< Face centroid minus owner centroid.
     Vec2 from_neighbour;    ///< Face centroid minus neighbour centroid (internal faces).
     /// Internal: projected centre distance d_f = (x_N − x_O)·n. Boundary:
-    /// projected distance from the owner centroid to the face, (x_f − x_O)·n.
+    /// projected distance from the owner centroid to the face, (x_f − x_O)·n, or,
+    /// where that is below `min_cosine`·|x_f − x_O| (non-convex cut cells at sharp
+    /// solid corners), the distance from the owner centroid to the face segment.
     double distance;
 };
 
@@ -62,6 +64,9 @@ public:
     std::size_t RegionCount() const noexcept { return region_count_; }
     /// @brief Smallest cosine between centroid line and normal over internal faces.
     double MinCosine() const noexcept { return min_cosine_found_; }
+    /// @brief Number of boundary faces whose distance is the distance to the face
+    ///        segment instead of the projected distance (see ProjectionFace::distance).
+    std::size_t SegmentDistanceFaces() const noexcept { return segment_distance_faces_; }
     /// @brief Model part the geometry belongs to.
     const ModelPart& Part() const noexcept { return *part_; }
 
@@ -72,6 +77,7 @@ private:
     std::vector<std::size_t> region_;
     std::size_t region_count_ = 0;
     double min_cosine_found_ = 1.0;
+    std::size_t segment_distance_faces_ = 0;  ///< See SegmentDistanceFaces().
 };
 
 }  // namespace cfd::fluid::incompressible

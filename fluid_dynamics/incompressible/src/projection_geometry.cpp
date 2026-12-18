@@ -1,5 +1,6 @@
 #include "cfd/fluid/incompressible/projection_geometry.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numeric>
 #include <sstream>
@@ -55,6 +56,16 @@ ProjectionGeometry::ProjectionGeometry(const ModelPart& fluid, double min_cosine
             if (a != b) parent[a] = b;
         } else {
             d.distance = d.from_owner[0] * n[0] + d.from_owner[1] * n[1];
+            if (!(d.distance >= min_cosine * std::hypot(d.from_owner[0], d.from_owner[1]))) {
+                // Non-convex cut cell (sharp solid corner): the centroid lies (nearly)
+                // behind the face line. Use the distance to the face segment instead.
+                const Vec2& a = fluid.GetNode(f.NodeIds()[0]).Coordinates();
+                const Vec2& b = fluid.GetNode(f.NodeIds()[1]).Coordinates();
+                const Vec2 ab{b[0] - a[0], b[1] - a[1]}, ao{xo[0] - a[0], xo[1] - a[1]};
+                const double t = std::clamp((ao[0] * ab[0] + ao[1] * ab[1]) / (ab[0] * ab[0] + ab[1] * ab[1]), 0.0, 1.0);
+                d.distance = std::hypot(ao[0] - t * ab[0], ao[1] - t * ab[1]);
+                ++segment_distance_faces_;
+            }
             if (!(d.distance > 1e-12 * std::sqrt(areas_[d.owner]))) {
                 where << ": centroid-to-wall distance " << d.distance << " is not positive";
                 throw std::invalid_argument(where.str());

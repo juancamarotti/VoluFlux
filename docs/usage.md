@@ -62,7 +62,7 @@ With `"solver": {"type": "incompressible_navier_stokes", ...}` the sections `mes
 |---|---|
 | `solver` | `density` (> 0), `viscosity` (kinematic, ≥ 0); optional `pressure_tolerance` (default 1e-10, relative) and `max_pressure_iterations` (default: number of cells) |
 | `initial` | `{"type": "uniform", "velocity": [u, v]}`; it is projected to be divergence-free before the first step |
-| `boundaries` | `left`, `right`, `bottom`, `top`: `no_slip_wall`, or `{"type": "moving_wall", "velocity": [u, v]}` with a velocity along the wall (a normal component is rejected). The solid is a stationary no-slip wall |
+| `boundaries` | `left`, `right`, `bottom`, `top`: `no_slip_wall`; `{"type": "moving_wall", "velocity": [u, v]}` (velocity along the wall; a normal component is rejected); `{"type": "inflow", "velocity": [u, v]}` (prescribed velocity); `outflow` or `{"type": "outflow", "pressure": p}` (prescribed pressure, default 0; velocity leaves with zero gradient). A region without an outflow needs zero net inflow. The solid is a stationary no-slip wall |
 | `gas` | not allowed |
 
 Example: [examples/incompressible/lid_driven_cavity](../examples/incompressible/lid_driven_cavity/README.md).

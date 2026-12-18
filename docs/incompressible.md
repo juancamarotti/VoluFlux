@@ -23,7 +23,7 @@ velocity.
 | Operator | Definition |
 |---|---|
 | divergence | `D_i = Σ_f A_f q_f^out` (q^out = ±q_f out of cell i) |
-| face gradient | `g_f = (p_N − p_O)/d_f`, `d_f = (x_N − x_O)·n_f` (projected centroid distance); 0 on walls |
+| face gradient | `g_f = (p_N − p_O)/d_f`, `d_f = (x_N − x_O)·n_f` (projected centroid distance); `(p_out − p_O)/d_f` on outflow faces; 0 on walls and inflows |
 | pressure matrix | `(M p)_i = Σ_f (A_f/d_f)(p_i − p_nb)` over internal faces: symmetric, positive semidefinite |
 | cell gradient | `G_i = (1/V_i) Σ_f A_f (x_f − x_i) g_f^out` |
 
@@ -37,17 +37,27 @@ velocity correction `−s G_i` is consistent with the face correction.
 `M p = b` is solved by conjugate gradients with a Jacobi preconditioner
 (`SparseMatrix`, `conjugate_gradient`). `M` has one constant null vector per
 connected fluid region (cells linked by internal faces, found by
-`ProjectionGeometry`). Before the solve, the mean of `b` is removed in every
-region (solvability); afterwards the area-weighted mean pressure of every region is
-set to 0 (gauge). A region whose boundary flux does not cancel has no
-divergence-free projection and is rejected. Convergence is measured relative to the
+`ProjectionGeometry`). An outflow face fixes the pressure there: it adds `A_f/d_f` to
+the owner's diagonal and `A_f p_out/d_f` to the right-hand side, so a region with an
+outflow has a positive definite system and no gauge. In a region without one, the
+mean of `b` is removed before the solve (solvability) and the area-weighted mean
+pressure is set to 0 afterwards (gauge); its boundary flux (inflows) must cancel,
+otherwise no divergence-free projection exists and the run is rejected. Convergence is measured relative to the
 cell flux magnitudes, so an already divergence-free field needs no iterations. A
 solve that does not converge throws `SolverFailure` and leaves the fields unchanged.
 
 ## Time step (IncompressibleSolver)
 
-Explicit projection (Chorin) method; all boundaries are no-slip, impermeable walls
-with a velocity per condition tag (`WallVelocities`). One step of size dt,
+Explicit projection (Chorin) method. Every boundary tag has a condition
+(`IncompressibleBoundaries`):
+
+| Kind | Velocity | Pressure | Face flux q_f |
+|---|---|---|---|
+| wall | no slip: wall velocity, tangential (a moving lid) or 0 | zero normal gradient | 0 |
+| inflow | prescribed u_in (viscous flux to it, convects u_in in) | zero normal gradient | u_in·n |
+| outflow | zero normal gradient (no viscous flux, convects u_O out) | prescribed p_out | from the projection |
+
+The embedded solid is always a stationary wall. One step of size dt,
 `s = dt/ρ`:
 
 1. **Predictor**, explicit Euler: `u*_i = u_i + dt/V_i [−Σ_f A_f q_f u_up + ν Σ_f A_f (u_nb − u_i)/d_f]`.
@@ -72,8 +82,8 @@ advection and viscosity and is dominated by small cut cells: around a cylinder o
 24 × 24 grid the viscous step is 9.4e-7 without merging and 5.9e-3 with
 `merge_threshold` 0.5 (regular grid: 1.4e-2). Use cell merging.
 
-**Checked input**: density > 0, viscosity ≥ 0, a wall velocity for every boundary
-tag, wall velocities tangential on every face (walls are impermeable), embedded walls
+**Checked input**: density > 0, viscosity ≥ 0, a condition for every boundary
+tag, finite velocities and pressures, wall velocities tangential on every face (walls are impermeable), embedded walls
 stationary.
 
 ## Geometry checks and limitations
@@ -86,17 +96,15 @@ stationary.
   reduced (about first order).
 - `ProjectionGeometry` rejects, with the face and cell IDs, any internal face whose
   projected distance is not positive or whose centroid-line cosine is below a limit
-  (default 0.1), and any boundary face whose centroid-to-wall distance is not
-  positive. Measured cosines: about 0.72–0.77 at worst around a cylinder, with or
+  (default 0.1). Measured cosines: about 0.72–0.77 at worst around a cylinder, with or
   without merging.
-- **Non-convex cut cells are rejected.** A sharp solid corner (a rectangle corner
-  between grid lines), or a coarse polygon whose merged cells become L-shaped, can put
-  the cell centroid behind one of its wall faces, so the centroid-to-wall distance is
-  negative. The run stops with the face and cell (e.g. a 16 × 16 cavity with a
-  rectangle, `tests/data/cavity_sharp_corner.json`). Remedies today: put sharp corners
-  on grid lines, or use a finer grid for curved solids. A wall distance that stays
-  positive for such cells (e.g. the distance to the wall segment) would remove this
-  limit.
+- **Non-convex cut cells.** A sharp solid corner between grid lines, or a coarse
+  polygon whose merged cells become L-shaped, can put the cell centroid behind one of
+  its wall faces, so the projected centroid-to-wall distance is negative or tiny.
+  Where it is below `min_cosine` times the centroid-to-face distance, the distance
+  from the centroid to the wall segment is used instead (always positive). The run
+  logs how many faces use it (`ProjectionGeometry::SegmentDistanceFaces()`); a
+  square obstacle has a few. It only enters the viscous wall flux and the time step.
 - Walls contribute no pressure gradient to the cell reconstruction, so the cell
   gradient in wall cells keeps only half of the wall-normal component (exact
   elsewhere for linear pressure). The face velocities, which carry the mass, are not
@@ -141,10 +149,21 @@ points of v on y = 0.5.
 The 16 and 32 grids run in CTest; first-order upwind convection adds numerical
 viscosity, so coarse grids underpredict the vortex strength.
 
-**Command line** (CTest): a 24 × 24 cavity with an embedded cylinder and merged cut
-cells runs end to end (`tests/data/cavity_small.json`) and writes snapshots, `run.pvd`
-and `diagnostics.csv`. A wall velocity with a normal component and a sharp corner cut
-cell are rejected with their messages.
+`tests/test_incompressible_open.cpp` (inflow and outflow):
+
+| Check | Result |
+|---|---|
+| plane Poiseuille flow, Re = 10, 64 × 16 channel of length 4, uniform inflow, t = 8 | velocity profile within 0.006 of `6U y(H − y)/H²` (u_max 1.5), dp/dx −1.1907 (exact −1.2), \|v\| < 1.3e-6 |
+| mass balance | outflow = inflow to round-off |
+| outlet pressure raised by 2.5 | pressure shifts by 2.5 everywhere, velocity unchanged |
+| square obstacle with corners between grid lines | 4 faces use the segment distance; runs divergence-free |
+| invalid | inflow into a closed region, open boundary on the solid, non-finite values |
+
+**Command line** (CTest): a 24 × 24 cavity with an embedded cylinder, a cavity with a
+sharp-cornered obstacle, and a channel with inflow, outflow and a square obstacle run
+end to end and write snapshots, `run.pvd` and `diagnostics.csv`. A wall velocity with
+a normal component and an inflow into a closed cavity are rejected with their
+messages.
 
 ## Running and output
 

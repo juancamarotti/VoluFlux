@@ -16,6 +16,7 @@ cfd_add_test(test_euler_physics cfd::fluid_dynamics)
 cfd_add_test(test_euler_solver cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_projection cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_solver cfd::fluid_dynamics cfd::finite_volume)
+cfd_add_test(test_incompressible_open cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_io cfd::io cfd::finite_volume)
 target_compile_definitions(test_io PRIVATE CFD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/io_output")
 
@@ -31,14 +32,17 @@ foreach(example uniform sod_shock_tube obstacle)
   set_tests_properties(cli_output_${example} PROPERTIES FIXTURES_REQUIRED run_${example})
 endforeach()
 
-# Incompressible solver through the command line: small lid-driven cavity with an obstacle.
-set(dir ${CMAKE_CURRENT_BINARY_DIR}/example_output/cavity_small)
-add_test(NAME cli_run_cavity_small
-         COMMAND cfd_playground run ${CMAKE_CURRENT_SOURCE_DIR}/data/cavity_small.json --output-dir ${dir})
-set_tests_properties(cli_run_cavity_small PROPERTIES FIXTURES_SETUP run_cavity_small)
-add_test(NAME cli_output_cavity_small
-         COMMAND ${CMAKE_COMMAND} -DDIR=${dir} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_run_output.cmake)
-set_tests_properties(cli_output_cavity_small PROPERTIES FIXTURES_REQUIRED run_cavity_small)
+# Incompressible solver through the command line:
+# Cavity with a cylinder, cavity with a sharp-cornered obstacle, channel with inflow and outflow.
+foreach(case cavity_small cavity_sharp_corner channel_obstacle)
+  set(dir ${CMAKE_CURRENT_BINARY_DIR}/example_output/${case})
+  add_test(NAME cli_run_${case}
+           COMMAND cfd_playground run ${CMAKE_CURRENT_SOURCE_DIR}/data/${case}.json --output-dir ${dir})
+  set_tests_properties(cli_run_${case} PROPERTIES FIXTURES_SETUP run_${case})
+  add_test(NAME cli_output_${case}
+           COMMAND ${CMAKE_COMMAND} -DDIR=${dir} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_run_output.cmake)
+  set_tests_properties(cli_output_${case} PROPERTIES FIXTURES_REQUIRED run_${case})
+endforeach()
 
 # name | config | expected stderr pattern
 set(cli_failures
@@ -49,7 +53,7 @@ set(cli_failures
   "bad_geometry|data/bad_geometry.json|solid polygon: polygon edges 0 and 2 intersect"
   "missing_file|data/does_not_exist.json|cannot open configuration file"
   "normal_wall_velocity|data/cavity_normal_wall.json|walls are impermeable"
-  "sharp_corner_cut_cell|data/cavity_sharp_corner.json|centroid-to-wall distance -0.00454545 is not positive")
+  "closed_inflow|data/cavity_closed_inflow.json|no divergence-free projection exists")
 foreach(entry ${cli_failures})
   string(REPLACE "|" ";" parts "${entry}")
   list(GET parts 0 name)

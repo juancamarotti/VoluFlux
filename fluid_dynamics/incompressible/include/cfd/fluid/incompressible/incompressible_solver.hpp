@@ -3,9 +3,11 @@
 /// @brief Projection solver for the incompressible Navier-Stokes equations.
 
 #include <cstddef>
+#include <span>
 #include <vector>
 
 #include "cfd/core/model_part.hpp"
+#include "cfd/fluid/incompressible/incompressible_boundaries.hpp"
 #include "cfd/fluid/incompressible/incompressible_options.hpp"
 #include "cfd/fluid/incompressible/incompressible_solution.hpp"
 #include "cfd/fluid/incompressible/pressure_projection.hpp"
@@ -24,33 +26,43 @@ struct IncompressibleStepResult {
 };
 
 /// @brief Explicit projection (Chorin) method for constant-density flow on a
-///        cut-cell mesh whose boundaries are all no-slip, impermeable walls.
+///        cut-cell mesh with walls, inflows and outflows (IncompressibleBoundaries).
 ///
 /// One step of size dt, with s = dt/ρ:
 /// - A. predictor `u*_i = u_i + dt/V_i [−Σ_f A_f q_f u_up + ν Σ_f A_f (u_nb − u_i)/d_f]`:
-///   upwind convection by the face velocities q_f (zero on walls) and two-point
-///   viscous fluxes; on a wall face u_nb is the wall velocity and d_f the
-///   centroid-to-wall distance;
+///   upwind convection by the face velocities q_f and two-point viscous fluxes.
+///   On a wall or inflow face u_nb is the boundary velocity and d_f the
+///   centroid-to-face distance; an inflow brings in its velocity; an outflow
+///   carries out u_O and has no viscous flux (zero normal gradient);
 /// - B. predicted face velocities `q*_f = (w_O u*_O + w_N u*_N)·n_f`, weights from
-///   the projected distances of the two centroids to the face; walls keep u_w·n = 0;
-/// - C. pressure `M p = −(ρ/dt) D(q*)` (PressureProjection, region gauge);
-/// - D. faces `q_f = q*_f − s (p_N − p_O)/d_f`;
+///   the projected distances of the two centroids to the face; walls keep
+///   u_w·n = 0, inflows u_in·n, outflows take u*_O·n;
+/// - C. pressure `M p = −(ρ/dt) D(q*)` (PressureProjection: outflow pressure
+///   fixed, region gauge where no outflow);
+/// - D. faces `q_f = q*_f − s (p_N − p_O)/d_f` (p_N = p_out on outflow faces);
 /// - E. cells `u_i = u*_i − s G_i(p)` with the consistent cell gradient;
 /// - F. mass check in every cell (IncompressibleOptions::mass_tolerance).
-/// The pressure is the full pressure of the step, gauged to zero mean in each
-/// connected region. Every step works on copies: a failure leaves the
-/// solution unchanged.
+/// The pressure is the full pressure of the step; a connected region without an
+/// outflow is gauged to zero mean. Every step works on copies: a failure leaves
+/// the solution unchanged.
 class IncompressibleSolver {
 public:
     /// @brief Prepare the solver for `fluid` (which must outlive it).
+    /// @param fluid Fluid model part.
+    /// @param boundaries Condition of every boundary tag (a WallVelocities
+    ///        converts to walls only).
+    /// @param options Physical and numerical parameters.
     /// @throws std::invalid_argument for a non-positive density, a negative or
     ///         non-finite viscosity, invalid geometry (ProjectionGeometry), a
-    ///         boundary tag without wall velocity, a wall velocity with a normal
-    ///         component on any of its faces, or a moving embedded wall.
-    IncompressibleSolver(const ModelPart& fluid, const WallVelocities& walls, const IncompressibleOptions& options);
+    ///         boundary tag without a condition, a wall velocity with a normal
+    ///         component on any of its faces, or an embedded wall that is not a
+    ///         stationary wall.
+    IncompressibleSolver(const ModelPart& fluid, const IncompressibleBoundaries& boundaries,
+                         const IncompressibleOptions& options);
 
-    /// @brief Set the face velocities from the cell velocities (interpolated,
-    ///        walls u_w·n) and project them, so the run starts from a discretely
+    /// @brief Set the face velocities from the cell velocities (interpolated;
+    ///        walls 0, inflows u_in·n, outflows u_O·n) and project them with a
+    ///        pseudo-pressure that is zero on outflows, so the run starts from a discretely
     ///        divergence-free field; the cell velocities get the consistent
     ///        correction and the pressure is reset to 0.
     /// @throws std::invalid_argument if `solution` belongs to another part.
@@ -92,7 +104,11 @@ private:
     IncompressibleOptions options_;
     ProjectionGeometry geometry_;
     PressureProjection projection_;
-    std::vector<Vec2> wall_velocity_;  ///< Per face (FaceIds() order); internal faces unused.
+    /// @brief Predicted face velocities of cell velocities `u` (step B).
+    std::vector<double> FaceVelocities(std::span<const Vec2> u) const;
+
+    std::vector<IncompressibleBoundaries::Kind> kind_;  ///< Per face (FaceIds() order); internal faces unused.
+    std::vector<Vec2> boundary_velocity_;               ///< Per face: wall or inflow velocity.
 };
 
 }  // namespace cfd::fluid::incompressible

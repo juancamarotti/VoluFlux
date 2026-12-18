@@ -160,8 +160,14 @@ void test_parse_incompressible() {
     CHECK(c.solver_type == io::RunConfig::SolverType::IncompressibleNavierStokes);
     CHECK(c.incompressible.options.density == 2.0 && c.incompressible.options.viscosity == 0.05);
     CHECK(c.incompressible.initial_velocity[0] == 0.25);
-    CHECK(c.incompressible.wall_velocities.at("top")[0] == 1.5);
-    CHECK(c.incompressible.wall_velocities.at("left")[0] == 0.0 && c.incompressible.wall_velocities.size() == 4);
+    using Kind = fluid::incompressible::IncompressibleBoundaries::Kind;
+    CHECK(c.incompressible.boundaries.Get("top").velocity[0] == 1.5);
+    CHECK(c.incompressible.boundaries.Get("left").kind == Kind::Wall && c.incompressible.boundaries.Get("left").velocity[0] == 0.0);
+    const io::RunConfig open = parse(with(R"("left": "no_slip_wall", "right": "no_slip_wall")",
+                                          R"("left": {"type": "inflow", "velocity": [2.0, 0.0]}, "right": {"type": "outflow", "pressure": 0.5})"));
+    CHECK(open.incompressible.boundaries.Get("left").kind == Kind::Inflow && open.incompressible.boundaries.Get("left").velocity[0] == 2.0);
+    CHECK(open.incompressible.boundaries.Get("right").kind == Kind::Outflow && open.incompressible.boundaries.Get("right").pressure == 0.5);
+    CHECK(parse(with(R"("right": "no_slip_wall")", R"("right": "outflow")")).incompressible.boundaries.Get("right").pressure == 0.0);
     CHECK(c.cfl == 0.5 && c.output.write_every == 10);
     CHECK(parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "pressure_tolerance": 1e-8, "max_pressure_iterations": 50})"))
               .incompressible.options.max_pressure_iterations == 50);
@@ -172,12 +178,14 @@ void test_parse_incompressible() {
     CHECK_THROWS_WITH("solver.flux: unknown key", parse(with(R"("density": 2.0)", R"("density": 2.0, "flux": "hllc")")));
     CHECK_THROWS_WITH("gas: only allowed with solver.type 'compressible_euler'",
                       parse(with(R"("initial")", R"("gas": {"gamma": 1.4}, "initial")")));
-    CHECK_THROWS_WITH("boundaries.left: unknown value 'slip_wall' (expected: no_slip_wall)",
+    CHECK_THROWS_WITH("boundaries.left: unknown value 'slip_wall' (expected: no_slip_wall, outflow)",
                       parse(with(R"("left": "no_slip_wall")", R"("left": "slip_wall")")));
     CHECK_THROWS_WITH("boundaries.top.velocity: missing required entry",
                       parse(with(R"(, "velocity": [1.5, 0.0]})", "}")));
-    CHECK_THROWS_WITH("boundaries.top.type: unknown value 'inflow' (expected: moving_wall)",
-                      parse(with(R"("moving_wall")", R"("inflow")")));
+    CHECK_THROWS_WITH("boundaries.top.type: unknown value 'inlet' (expected: no_slip_wall, moving_wall, inflow, outflow)",
+                      parse(with(R"("moving_wall")", R"("inlet")")));
+    CHECK_THROWS_WITH("boundaries.top.velocity: unknown key",
+                      parse(with(R"("moving_wall", "velocity": [1.5, 0.0])", R"("outflow", "velocity": [1.5, 0.0])")));
     CHECK_THROWS_WITH("initial.pressure: unknown key",
                       parse(with(R"("velocity": [0.25, 0.0]})", R"("velocity": [0.25, 0.0], "pressure": 1.0})")));
     CHECK_THROWS_WITH("boundaries.farfield: unknown key",

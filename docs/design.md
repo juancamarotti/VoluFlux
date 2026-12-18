@@ -29,7 +29,7 @@ fluid_dynamics/                  both flow solvers, one library (cfd::fluid_dyna
   incompressible/include/cfd/fluid/incompressible/  cfd::fluid::incompressible — incompressible
                                  Navier-Stokes (projection method, see
                                  [incompressible.md](incompressible.md)): IncompressibleSolution,
-                                 WallVelocities, ProjectionGeometry, SparseMatrix,
+                                 WallVelocities, IncompressibleBoundaries, ProjectionGeometry, SparseMatrix,
                                  conjugate_gradient, PressureProjection, IncompressibleSolver
   compressible/src/, incompressible/src/   sources
 tests/    CTest executables with a small header-only check harness

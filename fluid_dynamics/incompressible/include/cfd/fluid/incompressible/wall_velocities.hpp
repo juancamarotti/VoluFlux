@@ -12,8 +12,8 @@ namespace cfd::fluid::incompressible {
 /// @brief Velocity of every wall, keyed by the condition tag of its faces
 ///        (`left`, `right`, `bottom`, `top`, `solid_wall`).
 ///
-/// Every boundary of the incompressible solver is an impermeable no-slip wall;
-/// the wall velocity must be tangential (checked by ProjectionGeometry against
+/// Walls-only runs (see IncompressibleBoundaries for inflow and outflow); the
+/// wall velocity must be tangential (checked by IncompressibleSolver against
 /// the face normals). A moving lid is a side with a non-zero tangential
 /// velocity; embedded solid walls must be stationary.
 class WallVelocities {
@@ -28,6 +28,8 @@ public:
     /// @brief Velocity of the walls tagged `tag`.
     /// @throws std::out_of_range if `tag` has none.
     const Vec2& Get(const std::string& tag) const;
+    /// @brief All tags and their velocities.
+    const std::map<std::string, Vec2>& All() const noexcept { return velocities_; }
 
 private:
     std::map<std::string, Vec2> velocities_;  ///< Tag -> wall velocity.

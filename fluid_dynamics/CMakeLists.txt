@@ -10,6 +10,7 @@ add_library(cfd_fluid_dynamics
   compressible/src/exact_riemann_solver.cpp
   compressible/src/oblique_shock.cpp
   incompressible/src/wall_velocities.cpp
+  incompressible/src/incompressible_boundaries.cpp
   incompressible/src/incompressible_solution.cpp
   incompressible/src/projection_geometry.cpp
   incompressible/src/sparse_matrix.cpp

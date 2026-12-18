@@ -78,12 +78,16 @@ void log_limiting_cell(const ModelPart& fluid, const fv::CartesianGrid& grid, do
 void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const fv::CartesianGrid& grid,
                         std::ostream& log) {
     namespace inc = fluid::incompressible;
-    inc::WallVelocities walls;
-    for (const auto& [tag, velocity] : cfg.incompressible.wall_velocities) walls.Set(tag, velocity);
-    walls.Set(std::string(fv::tags::kSolidWall), {0.0, 0.0});
-    const inc::IncompressibleSolver solver(fluid, walls, cfg.incompressible.options);
-    log << "pressure system: " << solver.Geometry().RegionCount() << " fluid region(s), smallest face cosine "
-        << solver.Geometry().MinCosine() << "\n";
+    inc::IncompressibleBoundaries boundaries = cfg.incompressible.boundaries;
+    boundaries.SetWall(std::string(fv::tags::kSolidWall), {0.0, 0.0});
+    const inc::IncompressibleSolver solver(fluid, boundaries, cfg.incompressible.options);
+    std::size_t open = 0;
+    for (std::size_t r = 0; r < solver.Geometry().RegionCount(); ++r) open += solver.Projection().OpenRegion(r);
+    log << "pressure system: " << solver.Geometry().RegionCount() << " fluid region(s) (" << open
+        << " with an outflow), smallest face cosine " << solver.Geometry().MinCosine() << "\n";
+    if (solver.Geometry().SegmentDistanceFaces() > 0)
+        log << "note: " << solver.Geometry().SegmentDistanceFaces()
+            << " wall face(s) of non-convex cut cells use the distance to the wall segment\n";
 
     inc::IncompressibleSolution solution(fluid);
     for (CellId id : fluid.CellIds()) solution.Velocity(id) = cfg.incompressible.initial_velocity;

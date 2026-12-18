@@ -182,18 +182,36 @@ void parse_incompressible(const json& root, RunConfig& cfg) {
 
     const json& bc = *member(root, "", "boundaries");
     require_object(bc, "boundaries", {"left", "right", "bottom", "top"});
+    auto& boundaries = cfg.incompressible.boundaries;
     for (const char* side : {"left", "right", "bottom", "top"}) {
         const std::string path = std::string("boundaries.") + side;
         const json& b = *member(bc, "boundaries", side);
-        Vec2 velocity{0.0, 0.0};
-        if (b.is_object()) {
-            require_object(b, path, {"type", "velocity"});
-            choice(*member(b, path, "type"), join(path, "type"), {"moving_wall"});
-            velocity = vec2(*member(b, path, "velocity"), join(path, "velocity"));
-        } else {
-            choice(b, path, {"no_slip_wall"});
+        if (!b.is_object()) {
+            if (choice(b, path, {"no_slip_wall", "outflow"}) == 0)
+                boundaries.SetWall(side, {0.0, 0.0});
+            else
+                boundaries.SetOutflow(side, 0.0);
+            continue;
         }
-        cfg.incompressible.wall_velocities[side] = velocity;
+        const std::string type_path = join(path, "type");
+        switch (choice(*member(b, path, "type"), type_path, {"no_slip_wall", "moving_wall", "inflow", "outflow"})) {
+            case 0:
+                require_object(b, path, {"type"});
+                boundaries.SetWall(side, {0.0, 0.0});
+                break;
+            case 1:
+                require_object(b, path, {"type", "velocity"});
+                boundaries.SetWall(side, vec2(*member(b, path, "velocity"), join(path, "velocity")));
+                break;
+            case 2:
+                require_object(b, path, {"type", "velocity"});
+                boundaries.SetInflow(side, vec2(*member(b, path, "velocity"), join(path, "velocity")));
+                break;
+            default:
+                require_object(b, path, {"type", "pressure"});
+                boundaries.SetOutflow(side, b.contains("pressure") ? number(b.at("pressure"), join(path, "pressure"))
+                                                                   : 0.0);
+        }
     }
 }
 

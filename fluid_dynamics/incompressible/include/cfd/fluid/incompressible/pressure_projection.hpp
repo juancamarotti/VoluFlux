@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <span>
+#include <vector>
 
 #include "cfd/core/types.hpp"
 #include "cfd/fluid/incompressible/conjugate_gradient.hpp"
@@ -37,27 +38,44 @@ struct ProjectionResult {
 ///   −s G_i is consistent with the face correction. It is exact for linear
 ///   pressure on regular cells away from walls; wall faces contribute 0.
 ///
-/// Pressure gauge: before each solve, the mean of the right-hand side is
-/// removed in every region (solvability); afterwards the area-weighted mean
-/// pressure of every region is set to 0.
+/// Fixed-pressure (outflow) faces: g_f = (p_b − p_O)/d_f with the boundary
+/// pressure p_b, so M gets A_f/d_f on the owner's diagonal and the right-hand
+/// side A_f p_b/d_f. Other boundary faces have g_f = 0.
+///
+/// Pressure gauge, only in regions without a fixed-pressure face: before each
+/// solve, the mean of the right-hand side is removed in the region
+/// (solvability); afterwards its area-weighted mean pressure is set to 0.
 class PressureProjection {
 public:
     /// @brief Assemble the pressure matrix of `geometry` (which must outlive this object).
     /// @param geometry Checked face geometry.
     /// @param tolerance Relative residual of the pressure solve.
     /// @param max_iterations Conjugate-gradient limit (0: 2 × cells + 100).
-    /// @throws std::invalid_argument for a non-positive tolerance.
+    /// @param boundary_pressure Per face (`FaceIds()` order): the fixed pressure
+    ///        of an outflow face, NaN elsewhere. Empty: no fixed-pressure faces.
+    /// @throws std::invalid_argument for a non-positive tolerance or a
+    ///         boundary_pressure of the wrong size or on an internal face.
     explicit PressureProjection(const ProjectionGeometry& geometry, double tolerance = 1e-10,
-                                std::size_t max_iterations = 0);
+                                std::size_t max_iterations = 0, std::vector<double> boundary_pressure = {});
 
     /// @brief Divergence per unit area, (1/V_i) Σ_f A_f q_f^out, of face velocities `q`.
     void Divergence(std::span<const double> q, std::span<double> div) const;
     /// @brief max_i |Divergence(q)_i|.
     double MaxDivergence(std::span<const double> q) const;
     /// @brief Face gradients g_f of cell values `p`.
-    void FaceGradient(std::span<const double> p, std::span<double> g) const;
+    /// @param p Cell values.
+    /// @param g Returns the face gradients.
+    /// @param homogeneous Use p_b = 0 on fixed-pressure faces.
+    void FaceGradient(std::span<const double> p, std::span<double> g, bool homogeneous = false) const;
     /// @brief Cell gradients G_i of cell values `p`.
-    void CellGradient(std::span<const double> p, std::span<Vec2> G) const;
+    /// @param p Cell values.
+    /// @param G Returns the cell gradients.
+    /// @param homogeneous Use p_b = 0 on fixed-pressure faces.
+    void CellGradient(std::span<const double> p, std::span<Vec2> G, bool homogeneous = false) const;
+    /// @brief True if the face at dense index `k` has a fixed pressure.
+    bool FixedPressure(std::size_t k) const { return fixed_[k]; }
+    /// @brief True if region `r` has a fixed-pressure face (no gauge).
+    bool OpenRegion(std::size_t r) const { return open_[r]; }
 
     /// @brief Solve `M p = rhs` with the region gauge, starting from `p`.
     /// @param rhs Right-hand side in `CellIds()` order.
@@ -77,11 +95,15 @@ public:
     /// @param q Face velocities in `FaceIds()` order; returns the projected ones.
     /// @param scale s = dt/ρ (> 0).
     /// @param pressure Initial guess in `CellIds()` order; returns the pressure.
+    /// @param homogeneous Use p_b = 0 on fixed-pressure faces (a pseudo-pressure,
+    ///        as for the initial projection).
     /// @throws std::invalid_argument for a non-positive scale or if the
-    ///         boundary flux of a region does not cancel (no solution exists).
+    ///         boundary flux of a region without a fixed-pressure face does not
+    ///         cancel (no solution exists).
     /// @throws SolverFailure if the pressure solve does not converge; `q` and
     ///         `pressure` are then unchanged.
-    ProjectionResult Project(std::span<double> q, double scale, std::span<double> pressure) const;
+    ProjectionResult Project(std::span<double> q, double scale, std::span<double> pressure,
+                             bool homogeneous = false) const;
 
     /// @brief The pressure matrix M.
     const SparseMatrix& Matrix() const noexcept { return matrix_; }
@@ -90,6 +112,9 @@ public:
 
 private:
     const ProjectionGeometry* geometry_;
+    std::vector<double> boundary_pressure_;  ///< Per face; NaN where not fixed.
+    std::vector<bool> fixed_;                 ///< Per face: fixed pressure.
+    std::vector<bool> open_;                  ///< Per region: has a fixed-pressure face.
     SparseMatrix matrix_;
     double tolerance_;
     std::size_t max_iterations_;

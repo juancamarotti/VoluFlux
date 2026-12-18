@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "application": "fluid_dynamics",
+  "solver": {
+    "type": "incompressible_navier_stokes",
+    "density": 1.0,
+    "viscosity": 0.05
+  },
+  "mesh": {
+    "nx": 48,
+    "ny": 16,
+    "dx": 0.0625,
+    "dy": 0.0625,
+    "origin": [
+      0.0,
+      0.0
+    ],
+    "merge_threshold": 0.5
+  },
+  "geometry": {
+    "type": "polygon",
+    "vertices": [
+      [
+        1.03,
+        0.31
+      ],
+      [
+        1.47,
+        0.31
+      ],
+      [
+        1.47,
+        0.69
+      ],
+      [
+        1.03,
+        0.69
+      ]
+    ]
+  },
+  "initial": {
+    "type": "uniform",
+    "velocity": [
+      0.0,
+      0.0
+    ]
+  },
+  "boundaries": {
+    "left": {
+      "type": "inflow",
+      "velocity": [
+        1.0,
+        0.0
+      ]
+    },
+    "right": "outflow",
+    "bottom": "no_slip_wall",
+    "top": "no_slip_wall"
+  },
+  "time": {
+    "end": 0.5
+  },
+  "output": {
+    "directory": "out",
+    "write_every": 20
+  }
+}

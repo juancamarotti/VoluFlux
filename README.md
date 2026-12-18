@@ -14,6 +14,7 @@ stationary embedded polygon).
 | 4. Solver: residual, time step, forward Euler | done |
 | 5. Run interface: JSON, CLI, VTK/CSV | done |
 | 6. Verification and docs | done |
+| Extension: cell merging, solid force, NACA airfoil example | done |
 
 ## Dependencies
 
@@ -41,6 +42,7 @@ API documentation (needs Doxygen): `cmake --build build --target docs`, then ope
 ./build/cfd_playground run examples/uniform.json          # uniform flow, no solid
 ./build/cfd_playground run examples/sod_shock_tube.json   # Sod tube, x_split on a grid face
 ./build/cfd_playground run examples/obstacle.json         # flow past a stationary rectangle
+./build/cfd_playground run examples/naca0012.json         # NACA 0012, Mach 0.4, α = 4° (~1 min in Release)
 ./build/cfd_playground run examples/obstacle.json --output-dir /tmp/obstacle
 ./build/cfd_playground --help
 ```
@@ -48,7 +50,8 @@ API documentation (needs Doxygen): `cmake --build build --target docs`, then ope
 Output goes to `output.directory`, resolved against the config file's directory
 (`examples/out/<name>/`): `snapshot_NNNNNN.vtu` (initial, every `write_every` steps,
 final), `run.pvd` (open this in ParaView) and `diagnostics.csv`
-(`step,time,dt,min_density,min_pressure,total_mass`). Cell fields: `density`,
+(`step,time,dt,min_density,min_pressure,total_mass,force_x,force_y`; the force is the
+gas pressure on the solid, `Σ_walls p* n A`, with `n` pointing into the solid). Cell fields: `density`,
 `velocity`, `pressure`, `total_energy_density`, `fluid_fraction`, `cell_id`, `cell_kind`.
 Exit status: 0 success, 1 invalid configuration or failed run, 2 usage error.
 
@@ -58,7 +61,8 @@ With a multi-configuration generator (Visual Studio) the executable is in
 Configuration (schema_version 1): see `examples/`. Unknown keys and unknown solver,
 flux, integrator, boundary or initial-condition names are rejected with the JSON path
 of the entry. `gas.gamma` defaults to 1.4 and `time.cfl` to 0.4 (must be in (0, 1]).
-Initial conditions: `uniform` (`rho`, `velocity`, `pressure`) and `riemann_x`
+`mesh.merge_threshold` (default 0 = off, must be in [0, 1)) enables cell merging,
+see below. Initial conditions: `uniform` (`rho`, `velocity`, `pressure`) and `riemann_x`
 (`x_split`, `left`, `right`), evaluated at the cell's fluid centroid.
 
 Sanitizers (GCC/Clang): add `-DCFD_ENABLE_SANITIZERS=ON` (AddressSanitizer + UndefinedBehaviorSanitizer).
@@ -86,7 +90,8 @@ io/include/cfd/io/               cfd::io — RunConfig, JSON loader, VTK (.vtu/.
                                  diagnostics.csv writers
 cli/                             cfd_playground executable (run driver)
 examples/                        uniform, sod_shock_tube, obstacle
-tools/                           check_vtu.py (sanity checks), plot_vtu.py (PNG of a field)
+tools/                           check_vtu.py (sanity checks), plot_vtu.py (PNG of a field),
+                                 naca_airfoil.py (profile generator), plot_airfoil.py
 fluid_dynamics/include/cfd/fluid/  cfd::fluid — Conserved/Primitive states, ideal-gas
                                  conversions and admissibility, normal/Rusanov/slip-wall
                                  fluxes, InadmissibleState exception, BoundarySettings,
@@ -118,6 +123,16 @@ tests/    CTest executables with a small header-only check harness
 - Every cell is checked for closure (`|Σ A n| ≤ 1e-12 (dx + dy)`) before any entity is
   created; on error the model part is left unchanged.
 - IDs: cell `1 + i + nx·j`; nodes, faces and conditions numbered sequentially.
+- Cell merging (`mesh.merge_threshold`, e.g. 0.5): after the per-square cells pass
+  the checks, each cut cell with fluid fraction below the threshold joins one face
+  neighbour at or above it, preferring the face that points away from the wall, then
+  the longest. The two polygons are joined along their shared face, which is removed;
+  the merged cell keeps the neighbour's ID and grid index, and the map returns that ID
+  for every square it covers. A small cell with no eligible neighbour, or whose union
+  would touch itself, stays unmerged. The solver is unchanged: a merged cell is just a
+  larger polygonal control volume, so conservation and closure still hold exactly.
+  `fluid_fraction` in the `.vtu` files is cell area / square area and exceeds 1 for
+  merged cells.
 - Known limitation: a solid vertex exactly on a grid line (not at a grid node) with the
   solid on one side forms a pinch point and is rejected; move the vertex or the grid.
 
@@ -173,6 +188,32 @@ Inspect results: `python3 tools/check_vtu.py out/obstacle/snapshot_000479.vtu`,
 `python3 tools/plot_vtu.py <file.vtu> pressure.png --field pressure --edges`
 (needs matplotlib), or open `run.pvd` in ParaView.
 
+## Airfoil example (NACA 0012, subsonic)
+
+`examples/naca0012.json`: NACA 0012 with chord 1, truncated at 90 % chord (blunt base
+0.029 thick, about 2.3 cells; the builder cannot resolve a sharp trailing edge), in a
+3 × 1.5 domain with dx = dy = 0.0125 (240 × 120 squares), free stream Mach 0.4 at
+α = 4° (the inflow is tilted, the geometry is not), transmissive on all sides,
+`merge_threshold` 0.5, run to t = 8 (the flow travels about 3.8 chord lengths).
+
+- Mesh: 28278 cells, 150 cut, 90 small cells merged. Smallest fluid fraction 0.0051
+  without merging, 0.503 with it; the initial time step grows from 3.2e-5 to 5.9e-4
+  (18×). 13004 steps, 52 s single-threaded in Release.
+- Result at t = 8: stagnation point at the leading edge (Cp ≈ 0.85), suction peak
+  Cp ≈ −0.85 near 5 % chord on the upper surface, Cl = 0.31, Cd = 0.12.
+- How to read this: Cl is still slowly rising at t = 8 and below the inviscid estimate
+  (2πα / √(1 − M²) ≈ 0.48). The first-order scheme is dissipative, the blunt base
+  carries base drag and spurious entropy (an inviscid Cd should be 0), and
+  transmissive boundaries 0.75 chord from the airfoil do not hold the far-field
+  state. A characteristic far-field condition, a larger domain and a higher-order
+  scheme are needed before the coefficients mean anything quantitatively.
+
+Other profiles: `python3 tools/naca_airfoil.py --digits 2412 --cut 0.9
+--leading-edge 0.8037 0.7513 --into examples/naca0012.json` (writes the polygon into
+the config; keep the base at least about 2 cells thick and the vertices off grid
+lines). Plot: `python3 tools/plot_airfoil.py examples/naca0012.json` (fields, mesh
+close-ups, surface Cp, Cl/Cd history; writes `airfoil.png` in the output directory).
+
 ## Known limitations
 
 - Physics: inviscid, first order (constant reconstruction, Rusanov, forward Euler);
@@ -185,8 +226,8 @@ Inspect results: `python3 tools/check_vtu.py out/obstacle/snapshot_000479.vtu`,
   split into pieces is rejected, so solids thinner than about two cells (sharp trailing
   edges) need a blunt end. A vertex exactly on a grid line can create a pinch point and
   is rejected; shift the polygon slightly.
-- Small cut cells limit the global time step (no cell merging yet); the CLI warns when
-  the limiting cell has a fluid fraction below 0.1.
+- Without `mesh.merge_threshold`, small cut cells limit the global time step; the CLI
+  warns when the limiting cell has a fluid fraction below 0.1.
 - Single-threaded; ASCII VTK output.
 
 ## Deviations from the specification
@@ -219,6 +260,9 @@ Inspect results: `python3 tools/check_vtu.py out/obstacle/snapshot_000479.vtu`,
 - The obstacle example uses inflow velocity 0.5 instead of 1.0: with an impulsive start
   at 1.0 the rear face of the obstacle sees `u·n = -1` and the approximate wall pressure
   `p*` becomes negative (spec §6.1), which the solver correctly reports as an error.
+- Extensions beyond v0.2: cell merging (`mesh.merge_threshold`, off by default), the
+  solid force columns in `diagnostics.csv`, the NACA 0012 example and
+  `tools/naca_airfoil.py`, `tools/plot_airfoil.py`.
 - Points in `.vtu` files are shared between cells (one per node) instead of duplicated.
 - Verification additions: `cfd::fluid::ExactRiemannSolver` (Toro's exact solver) and
   the Python tools in `tools/`.

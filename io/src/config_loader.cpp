@@ -118,12 +118,17 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
     choice(*member(solver, "solver", "integrator"), "solver.integrator", {"forward_euler"});
 
     const json& mesh = *member(root, "", "mesh");
-    require_object(mesh, "mesh", {"nx", "ny", "dx", "dy", "origin"});
+    require_object(mesh, "mesh", {"nx", "ny", "dx", "dy", "origin", "merge_threshold"});
     cfg.mesh.nx = count(*member(mesh, "mesh", "nx"), "mesh.nx");
     cfg.mesh.ny = count(*member(mesh, "mesh", "ny"), "mesh.ny");
     cfg.mesh.dx = positive(*member(mesh, "mesh", "dx"), "mesh.dx");
     cfg.mesh.dy = positive(*member(mesh, "mesh", "dy"), "mesh.dy");
     cfg.mesh.origin = vec2(*member(mesh, "mesh", "origin"), "mesh.origin");
+    if (mesh.contains("merge_threshold")) {
+        cfg.mesh.merge_threshold = number(mesh.at("merge_threshold"), "mesh.merge_threshold");
+        if (!(cfg.mesh.merge_threshold >= 0.0 && cfg.mesh.merge_threshold < 1.0))
+            fail("mesh.merge_threshold", "must be in [0, 1)");
+    }
 
     if (root.contains("geometry") && !root.at("geometry").is_null()) {
         const json& g = root.at("geometry");

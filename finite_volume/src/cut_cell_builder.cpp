@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -144,9 +146,47 @@ bool has_repeated_node(const std::vector<NodeIndex>& ring) {
     return seen.size() != ring.size();
 }
 
+/// @brief Join the counterclockwise ring `small` onto `big` along their shared
+/// chain of edges, which lies on the segment a-b.
+///
+/// In `big` the chain runs u -> ... -> v and in `small` v -> ... -> u, where
+/// {u, v} = {a, b}. The result is big's path v -> ... -> u followed by small's
+/// path strictly between u and v. Returns nothing if the rings do not share
+/// such a chain.
+std::optional<std::vector<NodeIndex>> splice_rings(const std::vector<NodeIndex>& big,
+                                                   const std::vector<NodeIndex>& small, NodeIndex a, NodeIndex b,
+                                                   const std::function<Vec2(NodeIndex)>& point, double tol) {
+    const auto index_of = [](const std::vector<NodeIndex>& r, NodeIndex k) -> std::optional<std::size_t> {
+        const auto it = std::find(r.begin(), r.end(), k);
+        if (it == r.end()) return std::nullopt;
+        return static_cast<std::size_t>(it - r.begin());
+    };
+    const auto on_chain = [&](NodeIndex k) {
+        return k == a || k == b || distance_to_segment(point(k), point(a), point(b)) <= tol;
+    };
+    const auto ia = index_of(big, a);
+    if (!ia || !index_of(big, b)) return std::nullopt;
+    const bool from_a = on_chain(big[(*ia + 1) % big.size()]);
+    const NodeIndex u = from_a ? a : b, v = from_a ? b : a;
+    const auto bu = index_of(big, u), bv = index_of(big, v), su = index_of(small, u), sv = index_of(small, v);
+    if (!bu || !bv || !su || !sv || !on_chain(small[(*sv + 1) % small.size()])) return std::nullopt;
+
+    std::vector<NodeIndex> out;
+    for (std::size_t k = *bv;; k = (k + 1) % big.size()) {
+        out.push_back(big[k]);
+        if (k == *bu) break;
+    }
+    for (std::size_t k = (*su + 1) % small.size(); k != *sv; k = (k + 1) % small.size()) out.push_back(small[k]);
+    return out;
+}
+
 }  // namespace
 
-CutCellBuilder::CutCellBuilder(const CartesianGrid& grid) : grid_(grid), tolerance_(0.0) {
+CutCellBuilder::CutCellBuilder(const CartesianGrid& grid, double merge_threshold)
+    : grid_(grid), tolerance_(0.0), merge_threshold_(merge_threshold) {
+    if (!(merge_threshold >= 0.0 && merge_threshold < 1.0))
+        throw std::invalid_argument("CutCellBuilder: merge threshold " + num(merge_threshold) +
+                                    " is outside [0, 1)");
     const double h = std::min(grid.Dx(), grid.Dy());
     const double extent = std::max({std::fabs(grid.XLine(0)), std::fabs(grid.XLine(grid.Nx())),
                                     std::fabs(grid.YLine(0)), std::fabs(grid.YLine(grid.Ny()))});
@@ -396,22 +436,83 @@ GridCellMap CutCellBuilder::Build(ModelPart& root, const std::optional<Polygon>&
                                       "; the geometry cannot be resolved reliably");
     }
 
+    // 7. Merge small cut cells into a neighbour (optional).
+    std::vector<std::size_t> rep(plans.size());
+    std::iota(rep.begin(), rep.end(), std::size_t{0});
+    if (merge_threshold_ > 0.0) {
+        const double square = grid_.SquareArea();
+        const auto small = [&](std::size_t p) { return plans[p].clipped_area < merge_threshold_ * square; };
+        std::vector<Vec2> wall(plans.size(), Vec2{0.0, 0.0});  // sum of A n over walls, into the solid
+        std::vector<std::vector<std::size_t>> internal(plans.size());
+        for (std::size_t k = 0; k < faces.size(); ++k) {
+            const FacePlan& f = faces[k];
+            const SegmentMeasures m = segment_measures(nodes.Point(f.a), nodes.Point(f.b));
+            if (f.kind == FaceKind::EmbeddedWall) wall[f.owner] = add(wall[f.owner], scale(m.normal, m.length));
+            if (f.kind == FaceKind::Internal) {
+                internal[f.owner].push_back(k);
+                internal[*f.neighbour].push_back(k);
+            }
+        }
+        const auto point = [&](NodeIndex k) { return nodes.Point(k); };
+        for (std::size_t p = 0; p < plans.size(); ++p) {
+            if (!small(p)) continue;
+            // Prefer the face pointing away from the wall, then the longest.
+            const double wn = norm(wall[p]);
+            const Vec2 away = wn > 0.0 ? scale(wall[p], -1.0 / wn) : Vec2{0.0, 0.0};
+            std::optional<std::size_t> best;
+            double best_score = -1.0;
+            for (std::size_t k : internal[p]) {
+                const FacePlan& f = faces[k];
+                const std::size_t q = f.owner == p ? *f.neighbour : f.owner;
+                if (small(q)) continue;
+                const SegmentMeasures m = segment_measures(nodes.Point(f.a), nodes.Point(f.b));
+                const double outward = f.owner == p ? 1.0 : -1.0;
+                const double score = m.length * (1.0 + outward * dot(m.normal, away));
+                if (score > best_score) {
+                    best_score = score;
+                    best = k;
+                }
+            }
+            if (!best) continue;
+            const FacePlan& f = faces[*best];
+            const std::size_t q = f.owner == p ? *f.neighbour : f.owner;
+            auto joined = splice_rings(plans[q].ring, plans[p].ring, f.a, f.b, point, tol);
+            if (!joined || has_repeated_node(*joined)) continue;
+            plans[q].ring = std::move(*joined);
+            plans[q].has_wall = plans[q].has_wall || plans[p].has_wall;
+            rep[p] = q;
+        }
+        std::erase_if(faces, [&](const FacePlan& f) {
+            return f.kind == FaceKind::Internal && rep[f.owner] == rep[*f.neighbour];
+        });
+        for (FacePlan& f : faces) {
+            f.owner = rep[f.owner];
+            if (f.neighbour) f.neighbour = rep[*f.neighbour];
+        }
+    }
+
     // Create the entities.
     std::vector<bool> used(nodes.Size(), false);
-    for (const CellPlan& c : plans)
-        for (NodeIndex k : c.ring) used[k] = true;
+    for (std::size_t p = 0; p < plans.size(); ++p)
+        if (rep[p] == p)
+            for (NodeIndex k : plans[p].ring) used[k] = true;
+    for (const FacePlan& f : faces) used[f.a] = used[f.b] = true;
     for (NodeIndex k = 0; k < nodes.Size(); ++k)
         if (used[k]) root.CreateNewNode(k + 1, nodes.Point(k));
 
     std::vector<CellId> cell_ids(plans.size());
     for (std::size_t p = 0; p < plans.size(); ++p) {
         const CellPlan& c = plans[p];
+        if (rep[p] != p) continue;
         std::vector<NodeId> polygon;
         polygon.reserve(c.ring.size());
         for (NodeIndex k : c.ring) polygon.push_back(k + 1);
         cell_ids[p] = 1 + c.i + nx * c.j;
         root.CreateNewCell(cell_ids[p], {c.i, c.j}, c.has_wall ? CellKind::Cut : CellKind::Regular, polygon);
-        map.cells_[c.i + nx * c.j] = cell_ids[p];
+    }
+    for (std::size_t p = 0; p < plans.size(); ++p) {
+        cell_ids[p] = cell_ids[rep[p]];
+        map.cells_[plans[p].i + nx * plans[p].j] = cell_ids[p];
     }
 
     ConditionId next_condition = 1;

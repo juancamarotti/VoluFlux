@@ -26,6 +26,7 @@ struct RunConfig {
         double dx = 0.0;       ///< Square width.
         double dy = 0.0;       ///< Square height.
         Vec2 origin{0.0, 0.0};  ///< Lower-left domain corner.
+        double merge_threshold = 0.0;  ///< Cut cells below this fluid fraction are merged (0: off).
     };
 
     /// @brief Kind of initial condition.

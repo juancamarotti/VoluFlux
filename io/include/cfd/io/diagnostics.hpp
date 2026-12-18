@@ -12,10 +12,17 @@ struct Diagnostics {
     double min_density;   ///< Smallest cell density.
     double min_pressure;  ///< Smallest cell pressure.
     double total_mass;    ///< Σ V_i ρ_i.
+    double force_x;       ///< x force of the gas on the solid, Σ_walls p* n_x A.
+    double force_y;       ///< y force of the gas on the solid, Σ_walls p* n_y A.
 };
 
 /// @brief Diagnostics of an admissible solution.
-/// @throws fluid::InadmissibleState if a state is inadmissible.
+///
+/// The force sums the slip-wall pressure p* (the pressure the wall flux
+/// applies) times the wall normal, which points into the solid, over every
+/// embedded-wall face. It is the momentum the solver removes from the gas.
+/// @throws fluid::InadmissibleState if a state, or a wall pressure, is
+///         inadmissible.
 Diagnostics compute_diagnostics(const ModelPart& fluid, const fluid::FluidSolution& solution, double gamma);
 
 }  // namespace cfd::io

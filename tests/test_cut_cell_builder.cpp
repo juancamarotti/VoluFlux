@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numbers>
 #include <set>
 
@@ -20,27 +21,38 @@ struct MeshSummary {
     double wall_length = 0.0;
     Vec2 wall_an{0.0, 0.0};  ///< Σ A n over walls (zero for a closed solid).
     std::size_t internal = 0, outer = 0, walls = 0;
+    std::size_t cells = 0;        ///< Cells created.
+    std::size_t merged = 0;       ///< Fluid squares minus cells.
+    double min_fraction = 2.0;    ///< Smallest area / square area.
 };
 
 /// @brief Check the invariants every built mesh must satisfy.
+/// Merged cells cover several squares: every square maps to the cell that
+/// covers it, and a cell's own grid index maps back to it.
 MeshSummary check_mesh(const ModelPart& fluid, const CartesianGrid& g, const GridCellMap& map) {
     MeshSummary s;
     const double h = g.Dx() + g.Dy();
     CHECK(fluid.IsTopologyFrozen());
+    std::map<CellId, std::size_t> squares;
     std::size_t mapped = 0;
     for (std::size_t j = 0; j < g.Ny(); ++j)
         for (std::size_t i = 0; i < g.Nx(); ++i)
             if (const auto id = map.CellAt(i, j)) {
                 ++mapped;
-                CHECK(fluid.GetCell(*id).GridIndex() == (std::array<std::size_t, 2>{i, j}));
+                ++squares[*id];
             }
-    CHECK(mapped == fluid.CellIds().size());
+    CHECK(squares.size() == fluid.CellIds().size());
+    s.cells = fluid.CellIds().size();
+    s.merged = mapped - s.cells;
 
     for (CellId id : fluid.CellIds()) {
         const Cell& c = fluid.GetCell(id);
+        CHECK(map.CellAt(c.GridIndex()[0], c.GridIndex()[1]) == id);
         CHECK(norm(closure_vector(fluid, id)) <= 1e-12 * h);
         const double kappa = c.Area() / g.SquareArea();
-        CHECK(kappa > 0.0 && kappa <= 1.0 + 1e-12);
+        CHECK(kappa > 0.0 && kappa <= static_cast<double>(squares[id]) + 1e-12);
+        if (squares[id] > 1) CHECK(c.Kind() == CellKind::Cut);
+        s.min_fraction = std::min(s.min_fraction, kappa);
         bool wall = false;
         for (FaceId fid : c.FaceIds()) wall = wall || fluid.GetFace(fid).Kind() == FaceKind::EmbeddedWall;
         CHECK((c.Kind() == CellKind::Cut) == wall);
@@ -79,10 +91,10 @@ MeshSummary check_mesh(const ModelPart& fluid, const CartesianGrid& g, const Gri
 }
 
 /// @brief Build a mesh into a fresh model and return its summary.
-MeshSummary build_and_check(const CartesianGrid& g, const std::optional<Polygon>& solid) {
+MeshSummary build_and_check(const CartesianGrid& g, const std::optional<Polygon>& solid, double merge = 0.0) {
     Model model;
     ModelPart& fluid = model.CreateModelPart("Fluid");
-    const GridCellMap map = CutCellBuilder(g).Build(fluid, solid);
+    const GridCellMap map = CutCellBuilder(g, merge).Build(fluid, solid);
     return check_mesh(fluid, g, map);
 }
 
@@ -290,6 +302,44 @@ void test_rejections() {
 
 }  // namespace
 
+void test_cell_merging() {
+    const CartesianGrid g{20, 20, 0.05, 0.05, {0.0, 0.0}};
+    for (double shift : {0.0, 0.3 * 0.05, 0.71 * 0.05}) {
+        const Polygon circle = ngon({0.517 + shift, 0.493}, 0.23, 24);
+        const MeshSummary plain = build_and_check(g, circle);
+        const MeshSummary merged = build_and_check(g, circle, 0.5);
+        CHECK(plain.min_fraction < 0.5);
+        CHECK(plain.merged == 0);
+        // Every small cell found a partner, and nothing else changed.
+        CHECK(merged.min_fraction >= 0.5);
+        CHECK(merged.merged > 0);
+        CHECK(merged.cells + merged.merged == plain.cells);
+        CHECK(merged.internal + merged.merged == plain.internal);
+        CHECK(merged.walls == plain.walls && merged.outer == plain.outer);
+        CHECK_NEAR(merged.fluid_area, plain.fluid_area, 1e-13);
+        CHECK_NEAR(merged.wall_length, plain.wall_length, 1e-13);
+    }
+
+    // A sliver of square (1, 1) joins square (1, 2), away from the wall.
+    const CartesianGrid g3{3, 3, 1.0, 1.0, {0.0, 0.0}};
+    const Polygon slab{{0.4, 0.4}, {2.6, 0.4}, {2.6, 1.9}, {0.4, 1.9}};
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    const GridCellMap map = CutCellBuilder(g3, 0.5).Build(fluid, slab);
+    const MeshSummary s = check_mesh(fluid, g3, map);
+    CHECK(map.CellAt(1, 1) == map.CellAt(1, 2));
+    const Cell& top = fluid.GetCell(*map.CellAt(1, 2));
+    CHECK_NEAR(top.Area(), 1.1, 1e-14);
+    CHECK_NEAR(top.Centroid()[1], (1.0 * 2.5 + 0.1 * 1.95) / 1.1, 1e-14);
+    CHECK(top.GridIndex() == (std::array<std::size_t, 2>{1, 2}));
+    CHECK_NEAR(s.fluid_area, 9.0 - 2.2 * 1.5, 1e-13);
+
+    // Threshold 0 is the plain build; invalid thresholds are rejected.
+    CHECK(build_and_check(g, ngon({0.517, 0.493}, 0.23, 24), 0.0).merged == 0);
+    CHECK_THROWS_WITH("merge threshold", CutCellBuilder(g, 1.0));
+    CHECK_THROWS_WITH("merge threshold", CutCellBuilder(g, -0.1));
+}
+
 int main() {
     cfd_test::run("uncut", test_uncut);
     cfd_test::run("half cut", test_half_cut);
@@ -298,5 +348,6 @@ int main() {
     cfd_test::run("polygonal cylinder", test_polygonal_cylinder);
     cfd_test::run("vertices on grid nodes", test_vertices_on_grid_nodes);
     cfd_test::run("rejections", test_rejections);
+    cfd_test::run("cell merging", test_cell_merging);
     return cfd_test::summary("test_cut_cell_builder");
 }

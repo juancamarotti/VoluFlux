@@ -44,9 +44,18 @@ public:
     ///
     /// Tolerance() is `max(1e-10 * min(dx, dy), 1000 * ε * L)`, where ε is the
     /// machine epsilon and L the largest absolute domain coordinate.
+    /// @param grid Background grid.
+    /// @param merge_threshold Cell merging: a cut cell whose fluid fraction
+    ///        (area / square area) is below this value is merged with one face
+    ///        neighbour whose fraction is at least this value. 0 (default)
+    ///        disables merging; typical value 0.5.
     /// @throws std::invalid_argument if the spacing is too small for the
-    ///         coordinate magnitude (tolerance above `1e-6 * min(dx, dy)`).
-    explicit CutCellBuilder(const CartesianGrid& grid);
+    ///         coordinate magnitude (tolerance above `1e-6 * min(dx, dy)`), or
+    ///         if merge_threshold is outside [0, 1).
+    explicit CutCellBuilder(const CartesianGrid& grid, double merge_threshold = 0.0);
+
+    /// @brief Fluid-fraction threshold below which cut cells are merged (0: off).
+    double MergeThreshold() const noexcept { return merge_threshold_; }
 
     /// @brief Geometric tolerance used for merging and snapping vertices.
     double Tolerance() const noexcept { return tolerance_; }
@@ -54,6 +63,12 @@ public:
     /// @brief Build the mesh in `root`, freeze its topology and return the map.
     /// @param root Empty, unfrozen root model part.
     /// @param solid Optional solid polygon, either orientation.
+    ///
+    /// With merging enabled, a merged cell is one polygon covering its own
+    /// square and the small cells merged into it. It keeps the ID and grid
+    /// index of that square; the map returns its ID for every square it
+    /// covers. A small cell with no eligible neighbour, or whose union with
+    /// the chosen neighbour would not be a simple polygon, stays unmerged.
     /// @throws std::invalid_argument for a non-empty or non-root part, an
     ///         invalid solid polygon, or unsupported/unresolvable geometry. The
     ///         part is left unchanged in these cases.
@@ -62,6 +77,7 @@ public:
 private:
     CartesianGrid grid_;
     double tolerance_;
+    double merge_threshold_;
 };
 
 }  // namespace cfd::fv

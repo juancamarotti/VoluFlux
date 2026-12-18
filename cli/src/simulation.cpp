@@ -27,7 +27,11 @@ std::string snapshot_name(std::size_t step) {
 }
 
 /// @brief Log mesh counts and the smallest fluid fraction.
-void log_mesh(const ModelPart& fluid, const fv::CartesianGrid& grid, std::ostream& log) {
+void log_mesh(const ModelPart& fluid, const fv::CartesianGrid& grid, const fv::GridCellMap& map, std::ostream& log) {
+    std::size_t fluid_squares = 0;
+    for (std::size_t j = 0; j < grid.Ny(); ++j)
+        for (std::size_t i = 0; i < grid.Nx(); ++i)
+            if (map.CellAt(i, j)) ++fluid_squares;
     std::size_t cut = 0, internal = 0, outer = 0, walls = 0;
     double min_kappa = std::numeric_limits<double>::infinity();
     CellId min_cell = 0;
@@ -45,7 +49,9 @@ void log_mesh(const ModelPart& fluid, const fv::CartesianGrid& grid, std::ostrea
     }
     const std::size_t cells = fluid.CellIds().size();
     log << "mesh: " << grid.Nx() << " x " << grid.Ny() << " grid, " << cells << " cells (" << cells - cut
-        << " regular, " << cut << " cut, " << grid.Nx() * grid.Ny() - cells << " solid squares), "
+        << " regular, " << cut << " cut, " << grid.Nx() * grid.Ny() - fluid_squares << " solid squares";
+    if (fluid_squares > cells) log << ", " << fluid_squares - cells << " small cells merged";
+    log << "), "
         << fluid.NodeIds().size() << " nodes, " << fluid.FaceIds().size() << " faces (" << internal << " internal, "
         << outer << " outer, " << walls << " wall)\n";
     const auto& g = fluid.GetCell(min_cell).GridIndex();
@@ -59,9 +65,9 @@ void run_simulation(const io::RunConfig& cfg, std::ostream& log) {
     const fv::CartesianGrid grid(cfg.mesh.nx, cfg.mesh.ny, cfg.mesh.dx, cfg.mesh.dy, cfg.mesh.origin);
     Model model;
     ModelPart& fluid = model.CreateModelPart("Fluid");
-    const fv::CutCellBuilder builder(grid);
-    builder.Build(fluid, cfg.solid);
-    log_mesh(fluid, grid, log);
+    const fv::CutCellBuilder builder(grid, cfg.mesh.merge_threshold);
+    const fv::GridCellMap map = builder.Build(fluid, cfg.solid);
+    log_mesh(fluid, grid, map, log);
 
     fluid::BoundarySettings boundaries;
     for (const auto& [tag, type] : cfg.boundaries) boundaries.Set(tag, type);

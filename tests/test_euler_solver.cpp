@@ -26,10 +26,10 @@ struct Case {
     std::optional<fv::GridCellMap> map;
 };
 
-Case build(const fv::CartesianGrid& g, const std::optional<Polygon>& solid) {
+Case build(const fv::CartesianGrid& g, const std::optional<Polygon>& solid, double merge = 0.0) {
     Case c;
     c.fluid = &c.model->CreateModelPart("Fluid");
-    c.map = fv::CutCellBuilder(g).Build(*c.fluid, solid);
+    c.map = fv::CutCellBuilder(g, merge).Build(*c.fluid, solid);
     return c;
 }
 
@@ -117,15 +117,16 @@ void test_rest_state_preserved() {
     }
     solids.push_back(circle);
     for (const Polygon& solid : solids)
-        for (BoundaryType type : {BoundaryType::Transmissive, BoundaryType::SlipWall}) {
-            Case c = build(g, solid);
-            FluidSolution s(*c.fluid);
-            fill(s, rest);
-            CompressibleEulerSolver solver(*c.fluid, kGamma, outer(type));
-            for (int n = 0; n < 50; ++n) solver.Advance(s, solver.EstimateDt(s, 0.4));
-            CHECK(s.Step() == 50);
-            CHECK(deviation(s, U0) <= 1e-12);
-        }
+        for (BoundaryType type : {BoundaryType::Transmissive, BoundaryType::SlipWall})
+            for (double merge : {0.0, 0.5}) {
+                Case c = build(g, solid, merge);
+                FluidSolution s(*c.fluid);
+                fill(s, rest);
+                CompressibleEulerSolver solver(*c.fluid, kGamma, outer(type));
+                for (int n = 0; n < 50; ++n) solver.Advance(s, solver.EstimateDt(s, 0.4));
+                CHECK(s.Step() == 50);
+                CHECK(deviation(s, U0) <= 1e-12);
+            }
 }
 
 void test_uniform_flow_and_nonconsecutive_ids() {
@@ -162,14 +163,15 @@ void test_uniform_flow_and_nonconsecutive_ids() {
     }
 }
 
-void test_conservation() {
+/// @param merge Cell-merging threshold of the mesh (0: off).
+void check_conservation(double merge) {
     const fv::CartesianGrid g{24, 16, 1.0 / 24, 1.0 / 24, {0.0, 0.0}};
     Polygon circle;
     for (int k = 0; k < 20; ++k) {
         const double t = 0.3 + 2.0 * std::numbers::pi * k / 20;
         circle.push_back({0.61 + 0.12 * std::cos(t), 0.33 + 0.12 * std::sin(t)});
     }
-    Case c = build(g, circle);
+    Case c = build(g, circle, merge);
     FluidSolution s(*c.fluid);
     for (CellId id : c.fluid->CellIds()) {
         const bool high = c.fluid->GetCell(id).Centroid()[0] < 0.3;
@@ -199,6 +201,11 @@ void test_conservation() {
     const Conserved after = totals(s);
     CHECK_NEAR(after[0], before[0], 1e-14 * before[0]);
     CHECK_NEAR(after[3], before[3], 1e-14 * before[3]);
+}
+
+void test_conservation() {
+    check_conservation(0.0);
+    check_conservation(0.5);
 }
 
 void test_time_step() {

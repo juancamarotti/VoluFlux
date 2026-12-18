@@ -11,7 +11,7 @@
 namespace cfd::io {
 
 /// @brief Writes `diagnostics.csv` with the header
-///        `step,time,dt,min_density,min_pressure,total_mass`.
+///        `step,time,dt,min_density,min_pressure,total_mass,force_x,force_y`.
 ///        Rows are flushed immediately, so the file is usable after a failure.
 class DiagnosticsWriter {
 public:

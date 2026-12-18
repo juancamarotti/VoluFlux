@@ -23,6 +23,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("file")
     parser.add_argument("--expect-area", type=float, help="expected total fluid area")
+    parser.add_argument("--max-fraction", type=float, default=1.0,
+                        help="largest allowed fluid fraction (above 1 with cell merging; default 1)")
     parser.add_argument("--tol", type=float, default=1e-9, help="absolute tolerance for the total area")
     args = parser.parse_args()
 
@@ -33,8 +35,9 @@ def main():
         errors.append(f"{sum(a <= 0.0 for a in areas)} polygons are not counterclockwise with positive area")
     kappa = fields["fluid_fraction"]
     square = [a / k for a, k in zip(areas, kappa) if k > 0.0]
-    if not kappa or min(kappa) <= 0.0 or max(kappa) > 1.0 + 1e-12:
-        errors.append("fluid fraction outside (0, 1]")
+    # Merged cells cover more than one square, so their fraction may exceed 1.
+    if not kappa or min(kappa) <= 0.0 or max(kappa) > args.max_fraction + 1e-12:
+        errors.append(f"fluid fraction outside (0, {args.max_fraction:g}]")
     elif max(square) - min(square) > 1e-9 * max(square):
         errors.append("fluid fraction is not proportional to the polygon area")
     for name, vals in fields.items():

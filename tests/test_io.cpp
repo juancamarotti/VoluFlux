@@ -5,6 +5,7 @@
 
 #include "cfd/core/model.hpp"
 #include "cfd/fluid/ideal_gas.hpp"
+#include "cfd/fv/cut_cell_builder.hpp"
 #include "cfd/io/config_error.hpp"
 #include "cfd/io/config_loader.hpp"
 #include "cfd/io/diagnostics.hpp"
@@ -57,6 +58,9 @@ std::size_t occurrences(const std::string& text, const std::string& what) {
 void test_parse_valid() {
     const io::RunConfig c = io::parse_run_config(kValid, "/base/dir");
     CHECK(c.mesh.nx == 40 && c.mesh.ny == 20 && c.mesh.dx == 0.025);
+    CHECK(c.mesh.merge_threshold == 0.0);  // default: no merging
+    CHECK(io::parse_run_config(edited(R"("nx": 40)", R"("nx": 40, "merge_threshold": 0.5)"), "/base")
+              .mesh.merge_threshold == 0.5);
     CHECK(c.solid && c.solid->size() == 4 && (*c.solid)[1][0] == 0.56);
     CHECK(c.initial.type == io::RunConfig::InitialType::RiemannX && c.initial.x_split == 0.5);
     CHECK(c.initial.right.rho == 0.125 && c.initial.right.u == 0.5 && c.initial.right.v == -0.1);
@@ -95,6 +99,8 @@ void test_parse_errors() {
     CHECK_THROWS_WITH("gas.gamma: must be greater than 1", parse(edited(R"("gamma": 1.4)", R"("gamma": 1.0)")));
     CHECK_THROWS_WITH("time.cfl: must not exceed 1", parse(edited(R"("cfl": 0.4)", R"("cfl": 1.5)")));
     CHECK_THROWS_WITH("time.end: missing required entry", parse(edited(R"("end": 0.1, )", "")));
+    CHECK_THROWS_WITH("mesh.merge_threshold: must be in [0, 1)",
+                      parse(edited(R"("nx": 40)", R"("nx": 40, "merge_threshold": 1.0)")));
     CHECK_THROWS_WITH("mesh.nz: unknown key", parse(edited(R"("nx": 40)", R"("nx": 40, "nz": 1)")));
     CHECK_THROWS_WITH("geometry.vertices[1]: expected an array of two numbers", parse(edited("[0.56,0.16]", "[0.56]")));
     CHECK_THROWS_WITH("invalid JSON", parse("{\"schema_version\": 1"));
@@ -130,6 +136,7 @@ void test_writers() {
     CHECK_NEAR(d.min_density, 0.5, 1e-15);
     CHECK_NEAR(d.min_pressure, 0.2, 1e-14);
     CHECK_NEAR(d.total_mass, 1.5, 1e-15);  // unit areas
+    CHECK(d.force_x == 0.0 && d.force_y == 0.0);  // no solid
 
     const fs::path dir = fs::path(CFD_TEST_OUTPUT_DIR) / "writers";
     fs::create_directories(dir);
@@ -155,7 +162,7 @@ void test_writers() {
         w.Append(1, 0.125, 0.125, d);
     }
     const std::string csv = read_file(dir / "diagnostics.csv");
-    CHECK(csv.rfind("step,time,dt,min_density,min_pressure,total_mass\n0,0,0,0.5,", 0) == 0);
+    CHECK(csv.rfind("step,time,dt,min_density,min_pressure,total_mass,force_x,force_y\n0,0,0,0.5,", 0) == 0);
     CHECK(occurrences(csv, "\n") == 3);
 
     CHECK_THROWS_WITH("cannot open", io::write_vtu("/nonexistent/dir/s.vtu", fluid, s, 1.4, 1.0));
@@ -164,10 +171,29 @@ void test_writers() {
 
 }  // namespace
 
+void test_solid_force() {
+    // Gas at rest around the box [0.3, 0.7] x [0.3, 0.6]: p = 2 on the left
+    // half, 1 on the right. At rest p* = p, so Fx = (2 - 1) * 0.3 and the top
+    // and bottom contributions cancel.
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    const fv::CartesianGrid g{10, 10, 0.1, 0.1, {0.0, 0.0}};
+    fv::CutCellBuilder(g).Build(fluid, Polygon{{0.3, 0.3}, {0.7, 0.3}, {0.7, 0.6}, {0.3, 0.6}});
+    fluid::FluidSolution s(fluid);
+    for (CellId id : fluid.CellIds()) {
+        const double p = fluid.GetCell(id).Centroid()[0] < 0.5 ? 2.0 : 1.0;
+        s.State(id) = fluid::to_conserved({1.0, 0.0, 0.0, p}, 1.4);
+    }
+    const io::Diagnostics d = io::compute_diagnostics(fluid, s, 1.4);
+    CHECK_NEAR(d.force_x, 0.3, 1e-14);
+    CHECK_NEAR(d.force_y, 0.0, 1e-14);
+}
+
 int main() {
     cfd_test::run("parse valid", test_parse_valid);
     cfd_test::run("parse errors", test_parse_errors);
     cfd_test::run("relative output", test_load_resolves_relative_output);
     cfd_test::run("writers", test_writers);
+    cfd_test::run("solid force", test_solid_force);
     return cfd_test::summary("test_io");
 }

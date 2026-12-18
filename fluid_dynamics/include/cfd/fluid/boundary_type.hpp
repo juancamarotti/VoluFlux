@@ -8,6 +8,7 @@ namespace cfd::fluid {
 enum class BoundaryType {
     Transmissive,  ///< Exterior state = interior state (flux = physical flux).
     SlipWall,      ///< Stationary impermeable wall (reflected-state Rusanov flux).
+    Farfield,      ///< Fixed exterior state (BoundarySettings::FarfieldState); Rusanov flux.
 };
 
 }  // namespace cfd::fluid

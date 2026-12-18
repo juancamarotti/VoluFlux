@@ -178,6 +178,81 @@ def oblique_shock():
           f"M2 = {M2:.4f}")
 
 
+def cylinder_bow_shock():
+    import json
+    cfg = json.loads((EXAMPLES / "cylinder_bow_shock" / "cylinder_bow_shock.json").read_text())
+    ff = cfg["boundaries"]["farfield"]
+    g = cfg["gas"]["gamma"]
+    rho1, p1, u1 = ff["rho"], ff["pressure"], ff["velocity"][0]
+    mach = u1 / math.sqrt(g * p1 / rho1)
+    verts = cfg["geometry"]["vertices"]
+    xs_v = [v[0] for v in verts]
+    cx, R = 0.5 * (min(xs_v) + max(xs_v)), 0.5 * (max(xs_v) - min(xs_v))
+    # Theory: normal shock and Rayleigh pitot formula on the stagnation line,
+    # Billig's (1967) correlation for the standoff distance and shock shape.
+    p2 = 1 + 2 * g / (g + 1) * (mach**2 - 1)
+    pitot = ((g + 1) * mach**2 / 2) ** (g / (g - 1)) * ((g + 1) / (2 * g * mach**2 - (g - 1))) ** (1 / (g - 1))
+    standoff = 0.386 * math.exp(4.67 / mach**2) * R
+    rc = 1.386 * math.exp(1.8 / (mach - 1) ** 0.75) * R
+    mu = math.asin(1 / mach)
+
+    def billig_x(y):
+        return cx - R - standoff + rc / math.tan(mu) ** 2 * (math.sqrt(1 + (y * math.tan(mu) / rc) ** 2) - 1)
+
+    t_end, file = snapshots("cylinder_bow_shock")[-1]
+    pts, polys, f = read_vtu(file)
+    xmax, ymax = max(p[0] for p in pts), max(p[1] for p in pts)
+    mach_field = [math.hypot(*v[:2]) / math.sqrt(g * p / r)
+                  for v, p, r in zip(f["velocity"], f["pressure"], f["density"])]
+    upper = [[pts[i][:2] for i in p] for p in polys]
+    lower = [[(x, -y) for x, y in c] for c in upper]  # mirror image about the symmetry plane
+
+    fig, axes = plt.subplots(1, 2, figsize=(10, 7))
+    ys = [i * ymax / 200 for i in range(201)]
+    for ax, vals, label, cmap in ((axes[0], [p / p1 for p in f["pressure"]], "p / p∞", "viridis"),
+                                  (axes[1], mach_field, "Mach", "magma")):
+        coll = PolyCollection(upper + lower, array=vals + vals, cmap=cmap, edgecolors="face", linewidths=0.1)
+        ax.add_collection(coll)
+        circle = [(cx + R * math.cos(2 * math.pi * k / 200), R * math.sin(2 * math.pi * k / 200)) for k in range(200)]
+        ax.fill([c[0] for c in circle], [c[1] for c in circle], color="0.6")
+        bx = [billig_x(y) for y in ys]
+        ax.plot(bx, ys, "w--", lw=1, label="Billig (1967) shock shape")
+        ax.plot(bx, [-y for y in ys], "w--", lw=1)
+        ax.axhline(0, color="w", lw=0.4, ls=":")
+        ax.set_xlim(0, xmax)
+        ax.set_ylim(-ymax, ymax)
+        ax.set_aspect("equal")
+        plt.colorbar(coll, ax=ax, shrink=0.8, label=label)
+        ax.legend(fontsize=8, loc="upper left")
+    axes[0].set_title(f"pressure, Mach {mach:g}, t = {t_end:g}\n(lower half mirrored)", fontsize=10)
+    axes[1].set_title("Mach number: subsonic pocket\nbehind the bow shock", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(EXAMPLES / "cylinder_bow_shock" / "cylinder_bow_shock.png", dpi=DPI)
+
+    # Stagnation line (bottom row of cells, next to the symmetry plane).
+    row = sorted((sum(pts[i][0] for i in p) / len(p), f["pressure"][k] / p1, mach_field[k])
+                 for k, p in enumerate(polys) if max(pts[i][1] for i in p) <= 0.0201 and
+                 sum(pts[i][0] for i in p) / len(p) < cx)
+    x_shock = cx - R - standoff
+    fig, axes = plt.subplots(1, 2, figsize=(12, 3.6))
+    axes[0].plot([r[0] for r in row], [r[1] for r in row], "o", ms=2.5, label="VoluFlux")
+    axes[0].plot([0, x_shock, x_shock], [1, 1, p2], "k-", lw=1.2, label=f"normal shock: p₂/p∞ = {p2:.2f}")
+    axes[0].axhline(pitot, color="tab:red", ls="--", lw=1, label=f"pitot (stagnation): {pitot:.2f}")
+    axes[0].set_ylabel("p / p∞")
+    axes[1].plot([r[0] for r in row], [r[2] for r in row], "o", ms=2.5, label="VoluFlux")
+    m2 = math.sqrt((1 + (g - 1) / 2 * mach**2) / (g * mach**2 - (g - 1) / 2))
+    axes[1].plot([0, x_shock, x_shock], [mach, mach, m2], "k-", lw=1.2, label=f"normal shock: M₂ = {m2:.3f}")
+    axes[1].set_ylabel("Mach")
+    for ax in axes:
+        ax.axvline(cx - R, color="0.6", lw=3)
+        ax.axvline(x_shock, color="0.5", lw=0.6, ls=":")
+        ax.set_xlabel("x (stagnation line; grey: cylinder, dotted: Billig shock position)")
+        ax.legend(fontsize=8)
+        ax.set_xlim(0, cx - R + 0.05)
+    fig.tight_layout()
+    fig.savefig(EXAMPLES / "cylinder_bow_shock" / "cylinder_bow_shock_profiles.png", dpi=DPI)
+
+
 def uniform():
     snaps = snapshots("uniform")
     fig, axes = plt.subplots(1, 2, figsize=(13, 3.6), gridspec_kw={"width_ratios": [1.4, 1]})
@@ -271,7 +346,7 @@ def naca0012():
 
 
 ALL = {"uniform": uniform, "sod_shock_tube": sod_shock_tube, "obstacle": obstacle, "naca0012": naca0012,
-       "oblique_shock": oblique_shock}
+       "oblique_shock": oblique_shock, "cylinder_bow_shock": cylinder_bow_shock}
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(ALL)

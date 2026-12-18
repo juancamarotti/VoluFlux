@@ -55,6 +55,7 @@ struct RunConfig {
     double gamma = fluid::kDefaultGamma;                      ///< Ratio of specific heats.
     Initial initial;                                          ///< Initial condition.
     std::map<std::string, fluid::BoundaryType> boundaries;    ///< left/right/bottom/top.
+    std::optional<fluid::Primitive> farfield;                 ///< State of `farfield` sides.
     double end_time = 0.0;                                    ///< Final time (> 0).
     double cfl = 0.4;                                         ///< Courant number in (0, 1].
     Output output;                                            ///< Output settings.

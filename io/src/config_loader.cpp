@@ -166,13 +166,20 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
     }
 
     const json& bc = *member(root, "", "boundaries");
-    require_object(bc, "boundaries", {"left", "right", "bottom", "top"});
+    require_object(bc, "boundaries", {"left", "right", "bottom", "top", "farfield"});
+    bool uses_farfield = false;
     for (const char* side : {"left", "right", "bottom", "top"}) {
         const std::string path = std::string("boundaries.") + side;
-        cfg.boundaries[side] = choice(*member(bc, "boundaries", side), path, {"transmissive", "slip_wall"}) == 0
-                                   ? fluid::BoundaryType::Transmissive
-                                   : fluid::BoundaryType::SlipWall;
+        constexpr fluid::BoundaryType types[] = {fluid::BoundaryType::Transmissive, fluid::BoundaryType::SlipWall,
+                                                 fluid::BoundaryType::Farfield};
+        cfg.boundaries[side] =
+            types[choice(*member(bc, "boundaries", side), path, {"transmissive", "slip_wall", "farfield"})];
+        uses_farfield = uses_farfield || cfg.boundaries[side] == fluid::BoundaryType::Farfield;
     }
+    if (bc.contains("farfield"))
+        cfg.farfield = flow_state(bc.at("farfield"), "boundaries.farfield", false);
+    else if (uses_farfield)
+        fail("boundaries.farfield", "missing required entry (a side uses 'farfield')");
 
     const json& time = *member(root, "", "time");
     require_object(time, "time", {"end", "cfl"});

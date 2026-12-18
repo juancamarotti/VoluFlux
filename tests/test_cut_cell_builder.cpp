@@ -274,7 +274,8 @@ void test_rejections() {
     };
     CHECK_THROWS_WITH("solid polygon: polygon edges 0 and 2 intersect",
                       build({{0.5, 0.5}, {2.5, 2.5}, {2.5, 0.5}, {0.5, 2.0}}));
-    CHECK_THROWS_WITH("lies on the boundary of the domain", build({{0.5, 0.5}, {3.0, 0.5}, {2.5, 2.5}, {0.0, 1.5}}));
+    CHECK_THROWS_WITH("lies on the boundary of the domain",
+                      build({{0.5, 0.5}, {3.0, 0.5}, {2.5, 2.5}, {0.0, 1.5}}));
     CHECK_THROWS_WITH("covers the whole domain", build({{-1.0, -1.0}, {5.0, -1.0}, {5.0, 5.0}, {-1.0, 5.0}}));
     CHECK_THROWS_WITH("square (1, 1): fluid region has a hole", build({{1.2, 1.2}, {1.8, 1.2}, {1.8, 1.8}, {1.2, 1.8}}));
     CHECK_THROWS_WITH("square (1, 1): fluid region is disconnected",

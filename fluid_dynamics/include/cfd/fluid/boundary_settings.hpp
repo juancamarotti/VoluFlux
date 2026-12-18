@@ -3,9 +3,11 @@
 /// @brief Mapping from condition tags to boundary types.
 
 #include <map>
+#include <optional>
 #include <string>
 
 #include "cfd/fluid/boundary_type.hpp"
+#include "cfd/fluid/primitive.hpp"
 
 namespace cfd::fluid {
 
@@ -31,8 +33,19 @@ public:
     /// @brief True if `tag` has a type.
     bool Has(const std::string& tag) const;
 
+    /// @brief Set the exterior state of every Farfield boundary.
+    ///
+    /// The flux through a far-field face is the Rusanov flux between the
+    /// interior state and this state: exact for supersonic inflow, and a simple
+    /// non-reflecting-in-the-mean open boundary otherwise.
+    void SetFarfieldState(const Primitive& state) { farfield_ = state; }
+
+    /// @brief Exterior state of Farfield boundaries, if set.
+    const std::optional<Primitive>& FarfieldState() const noexcept { return farfield_; }
+
 private:
     std::map<std::string, BoundaryType> types_;  ///< Tag -> type.
+    std::optional<Primitive> farfield_;          ///< Exterior state of Farfield boundaries.
 };
 
 }  // namespace cfd::fluid

@@ -33,6 +33,14 @@ CompressibleEulerSolver::CompressibleEulerSolver(const ModelPart& fluid, double 
             d.boundary = boundaries.Get(fluid.GetConditionForFace(fid).Tag());
         faces_.push_back(d);
     }
+    const bool has_farfield = std::any_of(faces_.begin(), faces_.end(), [](const FaceData& d) {
+        return d.neighbour == kNone && d.boundary == BoundaryType::Farfield;
+    });
+    if (has_farfield) {
+        if (!boundaries.FarfieldState())
+            throw std::invalid_argument("CompressibleEulerSolver: far-field boundaries need a far-field state");
+        farfield_ = to_conserved(*boundaries.FarfieldState(), gamma_);
+    }
     residual_.resize(cell_ids_.size());
     trial_.resize(cell_ids_.size());
 }
@@ -53,6 +61,8 @@ void CompressibleEulerSolver::Assemble(const std::vector<Conserved>& U, std::vec
             for (std::size_t k = 0; k < 4; ++k) R[f.neighbour][k] -= f.length * F[k];
         } else if (f.boundary == BoundaryType::SlipWall) {
             F = slip_wall_flux(left, f.normal, gamma_);
+        } else if (f.boundary == BoundaryType::Farfield) {
+            F = rusanov_flux(left, farfield_, f.normal, gamma_);
         } else {
             F = normal_flux(left, f.normal, gamma_);  // = Rusanov flux with a copied exterior state
         }
@@ -82,6 +92,8 @@ double CompressibleEulerSolver::EstimateDt(const FluidSolution& solution, double
         if (f.neighbour != kNone) {
             lambda = std::max(lambda, max_wave_speed(U[f.neighbour], f.normal, gamma_));
             rate[f.neighbour] += f.length * lambda;
+        } else if (f.boundary == BoundaryType::Farfield) {
+            lambda = std::max(lambda, max_wave_speed(farfield_, f.normal, gamma_));
         }
         rate[f.owner] += f.length * lambda;
     }

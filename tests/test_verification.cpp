@@ -268,10 +268,84 @@ void test_oblique_shock_ramp() {
     }
 }
 
+/// @brief Steady Mach 3 flow past a cylinder (upper half, symmetry plane at y = 0).
+struct BowShockResult {
+    double stagnation_pressure;  ///< Largest cell pressure / p∞ (stagnation region).
+    double standoff;             ///< Distance from the shock (mid pressure) to the cylinder, on the axis.
+};
+
+BowShockResult run_bow_shock(std::size_t n_per_radius) {
+    const double R = 0.5, cx = 1.0, h = R / static_cast<double>(n_per_radius);
+    const auto squares = [h](double length) { return static_cast<std::size_t>(std::lround(length / h)); };
+    const fv::CartesianGrid g{squares(2.0), squares(1.5), h, h, {0.0, 0.0}};
+    Polygon circle;  // no vertex on y = 0; the lower half lies outside the domain and is clipped
+    for (int k = 0; k < 96; ++k) {
+        const double t = (k + 0.5) * 2.0 * std::numbers::pi / 96;
+        circle.push_back({cx + R * std::cos(t), R * std::sin(t)});
+    }
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    const fv::GridCellMap map = fv::CutCellBuilder(g, 0.5).Build(fluid, circle);
+    const Primitive inflow{1.4, 3.0, 0.0, 1.0};  // Mach 3 (c = 1)
+    BoundarySettings bc;
+    bc.Set("left", BoundaryType::Farfield);
+    bc.Set("right", BoundaryType::Transmissive);
+    bc.Set("top", BoundaryType::Transmissive);
+    bc.Set("bottom", BoundaryType::SlipWall);  // symmetry plane
+    bc.SetFarfieldState(inflow);
+    FluidSolution s(fluid);
+    for (CellId id : fluid.CellIds()) s.State(id) = to_conserved({1.4, 0.0, 0.0, 1.0}, kGamma);  // start at rest
+    CompressibleEulerSolver solver(fluid, kGamma, bc);
+    const double end = 8.0;
+    while (end - s.Time() > 1e-12) solver.Advance(s, std::min(end - s.Time(), solver.EstimateDt(s, 0.4)));
+
+    BowShockResult r{};
+    for (CellId id : fluid.CellIds())
+        r.stagnation_pressure = std::max(r.stagnation_pressure, to_primitive(s.State(id), kGamma).p / inflow.p);
+    // Shock on the axis: first cell of the bottom row where p passes the mid level
+    // between the free stream and the normal-shock pressure.
+    const double mid = 0.5 * (1.0 + 1.0 + 2.0 * kGamma / (kGamma + 1.0) * (9.0 - 1.0));
+    for (std::size_t i = 0; i + 1 < g.Nx(); ++i) {
+        const auto a = map.CellAt(i, 0), b = map.CellAt(i + 1, 0);
+        if (!a || !b) break;
+        const double pa = to_primitive(s.State(*a), kGamma).p, pb = to_primitive(s.State(*b), kGamma).p;
+        if (pa < mid && pb >= mid) {
+            const double xa = fluid.GetCell(*a).Centroid()[0], xb = fluid.GetCell(*b).Centroid()[0];
+            r.standoff = (cx - R) - (xa + (mid - pa) / (pb - pa) * (xb - xa));
+            break;
+        }
+    }
+    return r;
+}
+
+void test_cylinder_bow_shock() {
+    // Rayleigh pitot formula (exact) and Billig's (1967) standoff correlation.
+    const double M = 3.0, g = kGamma;
+    const double pitot = std::pow((g + 1) * M * M / 2, g / (g - 1)) *
+                         std::pow((g + 1) / (2 * g * M * M - (g - 1)), 1 / (g - 1));
+    const double billig = 0.386 * std::exp(4.67 / (M * M)) * 0.5;
+    double previous = 1.0;
+    for (std::size_t n : {10, 20}) {
+        const BowShockResult r = run_bow_shock(n);
+        std::printf("  bow shock, %zu cells per radius: stagnation p = %.3f (pitot %.3f), standoff = %.4f "
+                    "(Billig %.4f)\n",
+                    n, r.stagnation_pressure, pitot, r.standoff, billig);
+        // The stagnation pressure converges to the exact value at first order
+        // (-11 % and -5 % here); the standoff stays within the scatter of the
+        // empirical correlation (about +10 %).
+        const double ep = std::fabs(r.stagnation_pressure / pitot - 1.0);
+        CHECK(ep < 0.15);
+        CHECK(ep < 0.7 * previous);
+        previous = ep;
+        CHECK(std::fabs(r.standoff / billig - 1.0) < 0.2);
+    }
+}
+
 int main() {
     cfd_test::run("exact Riemann solver", test_exact_riemann);
     cfd_test::run("Sod convergence", test_sod_convergence);
     cfd_test::run("cylinder translation", test_cylinder_translation);
     cfd_test::run("oblique shock on a ramp", test_oblique_shock_ramp);
+    cfd_test::run("bow shock on a cylinder", test_cylinder_bow_shock);
     return cfd_test::summary("test_verification");
 }

@@ -75,7 +75,9 @@ them together.
 
 - Residual `R_i = Σ A_f F_f` with each internal face evaluated once (owner `+=`,
   neighbour `-=`); transmissive faces use the physical flux of the interior state,
-  slip walls (outer `slip_wall` and every `solid_wall` face) the reflected-state flux.
+  slip walls (outer `slip_wall` and every `solid_wall` face) the reflected-state flux,
+  and far-field faces the Rusanov flux between the interior and the fixed far-field
+  state (whose wave speed also enters the time step).
 - `EstimateDt` returns `CFL · min_i V_i / Σ_e A_e λ_e` over all faces of each cell and
   reports the limiting cell; the caller clips to the end time.
 - `Advance` evaluates the residual once, then tries `dt, dt/2, …` (at most 12
@@ -87,8 +89,9 @@ them together.
 ## Known limitations
 
 - Physics: inviscid, first order (constant reconstruction, Rusanov, forward Euler);
-  results are diffusive. No characteristic inflow/outflow conditions: outer sides are
-  `transmissive` (may reflect waves) or `slip_wall`.
+  results are diffusive. Outer sides are `transmissive` (may reflect waves),
+  `slip_wall` or `farfield` (a fixed exterior state through the Rusanov flux; exact
+  for supersonic inflow, but not a characteristic non-reflecting condition).
 - Slip-wall pressure `p*` is approximate; for flow leaving a wall faster than about
   `c/γ` it becomes negative and the run stops (impulsive starts above roughly Mach 0.7
   past blunt bodies).
@@ -133,6 +136,8 @@ The code follows the *CFD Playground implementation specification v0.2*, stages 
 - The obstacle example uses inflow velocity 0.5 instead of 1.0: with an impulsive start
   at 1.0 the rear face of the obstacle sees `u·n = -1` and the approximate wall pressure
   `p*` becomes negative (spec §6.1), which the solver correctly reports as an error.
+- A third boundary type, `farfield` (fixed exterior state, Rusanov flux), configured
+  with `boundaries.farfield`; used for supersonic inflow in the bow-shock example.
 - The solid polygon may extend beyond the domain (the spec requires it strictly
   inside); this allows ramps and steps on an outer side.
 - Extensions beyond v0.2: cell merging (`mesh.merge_threshold`, off by default), the

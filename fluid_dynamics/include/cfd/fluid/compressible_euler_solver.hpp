@@ -34,6 +34,9 @@ public:
     /// @param boundaries Type for every condition tag used in `fluid`.
     /// @throws std::invalid_argument for an invalid part or gamma.
     /// @throws std::out_of_range if a condition tag has no boundary type.
+    /// @throws std::invalid_argument if a face is Farfield but no far-field
+    ///         state is set.
+    /// @throws InadmissibleState if the far-field state is inadmissible.
     CompressibleEulerSolver(const ModelPart& fluid, double gamma, const BoundarySettings& boundaries);
 
     /// @brief Ratio of specific heats.
@@ -88,6 +91,7 @@ private:
 
     const ModelPart* fluid_;
     double gamma_;
+    Conserved farfield_{};  ///< Exterior state of Farfield faces (if any).
     std::vector<FaceData> faces_;
     std::vector<double> areas_;     ///< Dense cell areas.
     std::vector<CellId> cell_ids_;  ///< Dense index -> cell ID.

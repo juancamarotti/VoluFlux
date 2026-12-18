@@ -59,6 +59,13 @@ void test_parse_valid() {
     const io::RunConfig c = io::parse_run_config(kValid, "/base/dir");
     CHECK(c.mesh.nx == 40 && c.mesh.ny == 20 && c.mesh.dx == 0.025);
     CHECK(c.mesh.merge_threshold == 0.0);  // default: no merging
+    CHECK(!c.farfield);
+    const io::RunConfig ff = io::parse_run_config(
+        edited(R"("left": "transmissive")",
+               R"("left": "farfield", "farfield": {"rho": 1.4, "velocity": [3.0, 0.0], "pressure": 1.0})"),
+        "/base");
+    CHECK(ff.boundaries.at("left") == fluid::BoundaryType::Farfield);
+    CHECK(ff.farfield && ff.farfield->u == 3.0 && ff.farfield->rho == 1.4);
     CHECK(io::parse_run_config(edited(R"("nx": 40)", R"("nx": 40, "merge_threshold": 0.5)"), "/base")
               .mesh.merge_threshold == 0.5);
     CHECK(c.solid && c.solid->size() == 4 && (*c.solid)[1][0] == 0.56);
@@ -87,7 +94,7 @@ void test_parse_errors() {
                       parse(edited(R"("rusanov")", R"("hllc")")));
     CHECK_THROWS_WITH("solver.type: unknown value", parse(edited(R"("compressible_euler")", R"("incompressible")")));
     CHECK_THROWS_WITH("solver.integrator: unknown value", parse(edited(R"("forward_euler")", R"("rk4")")));
-    CHECK_THROWS_WITH("boundaries.right: unknown value 'outflow' (expected: transmissive, slip_wall)",
+    CHECK_THROWS_WITH("boundaries.right: unknown value 'outflow' (expected: transmissive, slip_wall, farfield)",
                       parse(edited(R"("right": "slip_wall")", R"("right": "outflow")")));
     CHECK_THROWS_WITH("initial.type: unknown value", parse(edited(R"("riemann_x")", R"("vortex")")));
     CHECK_THROWS_WITH("schema_version", parse(edited(R"("schema_version": 1)", R"("schema_version": 2)")));
@@ -101,6 +108,8 @@ void test_parse_errors() {
     CHECK_THROWS_WITH("time.end: missing required entry", parse(edited(R"("end": 0.1, )", "")));
     CHECK_THROWS_WITH("mesh.merge_threshold: must be in [0, 1)",
                       parse(edited(R"("nx": 40)", R"("nx": 40, "merge_threshold": 1.0)")));
+    CHECK_THROWS_WITH("boundaries.farfield: missing required entry",
+                      parse(edited(R"("left": "transmissive")", R"("left": "farfield")")));
     CHECK_THROWS_WITH("mesh.nz: unknown key", parse(edited(R"("nx": 40)", R"("nx": 40, "nz": 1)")));
     CHECK_THROWS_WITH("geometry.vertices[1]: expected an array of two numbers", parse(edited("[0.56,0.16]", "[0.56]")));
     CHECK_THROWS_WITH("invalid JSON", parse("{\"schema_version\": 1"));

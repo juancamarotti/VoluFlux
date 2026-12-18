@@ -277,6 +277,44 @@ void test_retries_and_failures() {
 
 }  // namespace
 
+void test_farfield_boundary() {
+    const fv::CartesianGrid g{40, 4, 0.025, 0.025, {0.0, 0.0}};
+    const Primitive inflow{1.4, 3.0, 0.0, 1.0};  // Mach 3 (c = 1)
+
+    // A far-field state equal to the interior leaves a uniform flow unchanged.
+    {
+        Case c = build(g, std::nullopt);
+        BoundarySettings bc = outer(BoundaryType::Farfield);
+        bc.SetFarfieldState(inflow);
+        FluidSolution s(*c.fluid);
+        fill(s, inflow);
+        CompressibleEulerSolver solver(*c.fluid, kGamma, bc);
+        for (int n = 0; n < 20; ++n) solver.Advance(s, solver.EstimateDt(s, 0.4));
+        CHECK(deviation(s, to_conserved(inflow, kGamma)) == 0.0);
+    }
+
+    // Supersonic inflow into gas at rest: the start-up shock is swept out and
+    // the tube fills with the far-field state.
+    {
+        Case c = build(g, std::nullopt);
+        BoundarySettings bc = outer(BoundaryType::SlipWall);
+        bc.Set("left", BoundaryType::Farfield);
+        bc.Set("right", BoundaryType::Transmissive);
+        bc.SetFarfieldState(inflow);
+        FluidSolution s(*c.fluid);
+        fill(s, {1.4, 0.0, 0.0, 1.0});
+        CompressibleEulerSolver solver(*c.fluid, kGamma, bc);
+        while (2.0 - s.Time() > 1e-12) solver.Advance(s, std::min(2.0 - s.Time(), solver.EstimateDt(s, 0.4)));
+        CHECK(deviation(s, to_conserved(inflow, kGamma)) < 1e-5);  // decays exponentially (6.6e-7 at t = 2)
+    }
+
+    // A far-field side needs a state.
+    {
+        Case c = build(g, std::nullopt);
+        CHECK_THROWS_WITH("far-field state", CompressibleEulerSolver(*c.fluid, kGamma, outer(BoundaryType::Farfield)));
+    }
+}
+
 int main() {
     cfd_test::run("worked regression", test_worked_regression);
     cfd_test::run("rest state preserved", test_rest_state_preserved);
@@ -284,5 +322,6 @@ int main() {
     cfd_test::run("conservation", test_conservation);
     cfd_test::run("time step", test_time_step);
     cfd_test::run("retries and failures", test_retries_and_failures);
+    cfd_test::run("far-field boundary", test_farfield_boundary);
     return cfd_test::summary("test_euler_solver");
 }

@@ -37,6 +37,13 @@ behind the shock, must be within 5 % of theory and clearly closer on the finer g
 the fitted shock angle must be within 1°. See
 [examples/oblique_shock](../examples/oblique_shock/README.md) for the full-size case.
 
+**Bow shock on a cylinder** (Mach 3 from rest through a far-field inflow, upper half
+with a symmetry plane, 10 and 20 cells per radius): the stagnation pressure must be
+within 15 % of the exact pitot value (12.06) and clearly closer on the finer grid
+(−11 % and −5 %); the shock standoff must be within 20 % of Billig's empirical
+correlation (+9 % and +13 %). See
+[examples/cylinder_bow_shock](../examples/cylinder_bow_shock/README.md).
+
 **Other solver checks**: the worked one-step regression (regular and cut cell), rest
 state preserved to 1e-12 around oblique, grid-aligned and circular solids, mass and
 energy conserved to 1e-14 in a closed box, and the global flux balance.

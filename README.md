@@ -69,6 +69,7 @@ Each example folder has its config, a README explaining the physics, and figures
 | [obstacle](examples/obstacle/README.md) | Pressure waves and flow around a rectangle in a channel |
 | [naca0012](examples/naca0012/README.md) | Subsonic airfoil at 4°: surface pressure, lift and drag |
 | [oblique_shock](examples/oblique_shock/README.md) | Supersonic flow over a ramp against oblique-shock theory |
+| [cylinder_bow_shock](examples/cylinder_bow_shock/README.md) | Mach 3 bow shock in front of a cylinder: stagnation pressure and standoff |
 
 ## Documentation
 
@@ -79,12 +80,13 @@ Each example folder has its config, a README explaining the physics, and figures
 
 ## Limitations
 
-First-order accurate and therefore diffusive, inviscid only, one solid polygon, outer
-boundaries limited to transmissive and slip wall, single-threaded. Details in
+First-order accurate and therefore diffusive, inviscid only, one solid polygon,
+simple outer boundaries (transmissive, slip wall, fixed far-field state),
+single-threaded. Details in
 [docs/design.md](docs/design.md#known-limitations).
 
 ## Status
 
 Implements the *CFD Playground implementation specification v0.2* (stages 1–6),
-extended with cell merging, solids that extend beyond the domain, the solid force,
-and the airfoil and oblique-shock examples.
+extended with cell merging, solids that extend beyond the domain, a far-field
+boundary, the solid force, and the airfoil, oblique-shock and bow-shock examples.

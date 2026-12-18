@@ -10,13 +10,15 @@
 #include "cfd/core/model_part.hpp"
 #include "cfd/fluid/boundary_settings.hpp"
 #include "cfd/fluid/conserved.hpp"
+#include "cfd/fluid/flux_scheme.hpp"
 #include "cfd/fluid/fluid_solution.hpp"
 #include "cfd/fluid/step_result.hpp"
 
 namespace cfd::fluid {
 
 /// @brief Cell-centred finite-volume solver: constant reconstruction, Rusanov
-///        flux, slip-wall and transmissive boundaries, forward Euler.
+///        or HLLC flux (FluxScheme), slip-wall, transmissive and far-field
+///        boundaries, forward Euler.
 ///
 /// The semi-discrete balance of cell `i` is `V_i dU_i/dt = -R_i` with the
 /// outward integrated flux `R_i = Σ_f A_f F_f`. Each internal face is evaluated
@@ -32,15 +34,20 @@ public:
     /// @param fluid Root model part with frozen topology.
     /// @param gamma Ratio of specific heats (> 1).
     /// @param boundaries Type for every condition tag used in `fluid`.
+    /// @param flux Numerical flux on internal and far-field faces.
     /// @throws std::invalid_argument for an invalid part or gamma.
     /// @throws std::out_of_range if a condition tag has no boundary type.
     /// @throws std::invalid_argument if a face is Farfield but no far-field
     ///         state is set.
     /// @throws InadmissibleState if the far-field state is inadmissible.
-    CompressibleEulerSolver(const ModelPart& fluid, double gamma, const BoundarySettings& boundaries);
+    CompressibleEulerSolver(const ModelPart& fluid, double gamma, const BoundarySettings& boundaries,
+                            FluxScheme flux = FluxScheme::Rusanov);
 
     /// @brief Ratio of specific heats.
     double Gamma() const noexcept { return gamma_; }
+
+    /// @brief Numerical flux on internal and far-field faces.
+    FluxScheme Flux() const noexcept { return flux_; }
 
     /// @brief Stable step estimate `CFL · min_i V_i / Σ_e A_e λ_e` over all faces
     ///        of each cell, with the Rusanov wave speed λ_e of each face.
@@ -91,6 +98,7 @@ private:
 
     const ModelPart* fluid_;
     double gamma_;
+    FluxScheme flux_;  ///< Flux on internal and far-field faces.
     Conserved farfield_{};  ///< Exterior state of Farfield faces (if any).
     std::vector<FaceData> faces_;
     std::vector<double> areas_;     ///< Dense cell areas.

@@ -10,6 +10,7 @@
 
 #include "cfd/core/types.hpp"
 #include "cfd/fluid/conserved.hpp"
+#include "cfd/fluid/flux_scheme.hpp"
 
 namespace cfd::fluid {
 
@@ -28,6 +29,23 @@ double max_wave_speed(const Conserved& U, const Vec2& n, double gamma);
 /// @param n Unit face normal.
 /// @param gamma Ratio of specific heats.
 Conserved rusanov_flux(const Conserved& left, const Conserved& right, const Vec2& n, double gamma);
+
+/// @brief HLLC flux (Toro) through unit normal `n`, from `left` to `right`.
+///
+/// Wave speeds follow Einfeldt: S_L = min(uₙL − c_L, ũₙ − c̃),
+/// S_R = max(uₙR + c_R, ũₙ + c̃) with Roe averages (~). The contact speed S*
+/// and star states are the standard HLLC ones; the tangential velocity is
+/// carried unchanged across the contact. Consistent (F(U, U) = normal flux)
+/// and conservative (F(L, R, n) = −F(R, L, −n)); it resolves an isolated
+/// stationary contact or shear wave exactly.
+/// @throws InadmissibleState if either state is inadmissible.
+/// @throws std::invalid_argument if `n` is not a unit vector.
+Conserved hllc_flux(const Conserved& left, const Conserved& right, const Vec2& n, double gamma);
+
+/// @brief Numerical flux of the chosen `scheme` (rusanov_flux() or hllc_flux()).
+/// @throws as the selected flux function.
+Conserved numerical_flux(FluxScheme scheme, const Conserved& left, const Conserved& right, const Vec2& n,
+                         double gamma);
 
 /// @brief Mirror state across a wall: same density, energy and pressure, with
 ///        the normal velocity reversed, `u_R = u - 2 (u · n) n`.

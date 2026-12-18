@@ -31,7 +31,7 @@ endforeach()
 
 # name | config | expected stderr pattern
 set(cli_failures
-  "unknown_flux|data/unknown_flux.json|solver.flux: unknown value 'hllc'"
+  "unknown_flux|data/unknown_flux.json|solver.flux: unknown value 'roe' (expected: rusanov, hllc)"
   "unknown_boundary|data/unknown_boundary.json|boundaries.top: unknown value 'inflow'"
   "invalid_json|data/invalid_json.json|invalid JSON"
   "missing_entry|data/missing_entry.json|mesh.dx: missing required entry"

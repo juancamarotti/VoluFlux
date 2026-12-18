@@ -16,7 +16,8 @@
 
 ## What it does
 
-- Solves the compressible **Euler equations** in 2D (ideal gas) with a finite-volume method.
+- Solves the compressible **Euler equations** in 2D (ideal gas) with a finite-volume method
+  and a choice of **Rusanov or HLLC** flux.
 - Places a **solid of any polygonal shape** (airfoil, ramp, obstacle) in a regular
   grid. Cells cut by the solid follow its exact outline, and very small ones are
   merged with a neighbour so they do not slow the run down.

@@ -12,15 +12,27 @@ problems (table 4.3) to the published digits.
 **Sod tube embedded in the 2D grid** (n × 2 cells, slip top/bottom, t = 0.2, CFL 0.4),
 L1 density error per unit length against the exact solution:
 
-| n | L1 error | observed order |
-|---|---|---|
-| 100 | 2.617e-2 | — |
-| 200 | 1.785e-2 | 0.55 |
-| 400 | 1.169e-2 | 0.61 |
-| 800 | 7.525e-3 | 0.64 |
+| n | Rusanov L1 error | order | HLLC L1 error | order | HLLC / Rusanov |
+|---|---|---|---|---|---|
+| 100 | 2.617e-2 | — | 2.011e-2 | — | 77% |
+| 200 | 1.785e-2 | 0.55 | 1.280e-2 | 0.65 | 72% |
+| 400 | 1.169e-2 | 0.61 | 8.101e-3 | 0.66 | 69% |
+| 800 | 7.525e-3 | 0.64 | 5.111e-3 | 0.67 | 68% |
 
 The order approaches the ~0.5–1 expected for a first-order scheme with a shock and a
-contact discontinuity; the y velocity stays below 1e-12.
+contact discontinuity; the y velocity stays below 1e-12. HLLC keeps the contact
+sharper; the test requires it to be at least 20% more accurate on every grid.
+
+**HLLC on the supersonic examples** (same grids as the examples, not part of CTest):
+
+| Case | Quantity | Rusanov | HLLC |
+|---|---|---|---|
+| Oblique shock, dx = 0.01 | p₂/p₁ error behind the shock | −0.78% | −0.28% |
+| | flow angle (exact 10°) | 9.79° | 9.93° |
+| Bow shock, 25 cells/R | stagnation pressure vs pitot | −3.6% | −0.4% |
+| | standoff vs Billig | +12.6% | +11.7% |
+
+The HLLC bow shock is 2–3 cells thick instead of about 8.
 
 **Polygonal cylinder translated by fractions of a cell** (48-gon, r = 0.153, 80 × 40
 grid, Mach 0.3 impulsive start, slip top/bottom, t = 0.3):

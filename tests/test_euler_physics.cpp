@@ -68,6 +68,46 @@ void test_rusanov() {
                 {2.59160798, 3.59160798, -2.59160798, 6.09160798}, 1e-8);
 }
 
+void test_hllc() {
+    for (const Primitive& WL : kStates)
+        for (const Vec2& n : kNormals) {
+            const Conserved L = to_conserved(WL, kGamma);
+            const Conserved F = normal_flux(L, n, kGamma);
+            const double scale = 1.0 + std::fabs(F[0]) + std::fabs(F[1]) + std::fabs(F[2]) + std::fabs(F[3]);
+            check_state(hllc_flux(L, L, n, kGamma), F, 1e-14 * scale);  // consistency
+            for (const Primitive& WR : kStates) {
+                const Conserved R = to_conserved(WR, kGamma);
+                const Conserved forward = hllc_flux(L, R, n, kGamma);
+                const Conserved backward = hllc_flux(R, L, {-n[0], -n[1]}, kGamma);
+                for (std::size_t k = 0; k < 4; ++k)
+                    CHECK_NEAR(forward[k], -backward[k], 1e-12 * (1.0 + std::fabs(forward[k])));  // conservation
+            }
+        }
+    const Vec2 n{0.6, 0.8}, t{-0.8, 0.6};
+    const auto state = [&](double rho, double un, double ut, double p) {
+        return to_conserved({rho, un * n[0] + ut * t[0], un * n[1] + ut * t[1], p}, kGamma);
+    };
+    // Stationary contact and shear wave: exact flux (0, p n, 0); Rusanov diffuses mass across.
+    const Conserved cL = state(1.0, 0.0, 0.3, 1.0), cR = state(0.125, 0.0, -0.7, 1.0);
+    check_state(hllc_flux(cL, cR, n, kGamma), {0.0, n[0], n[1], 0.0}, 1e-14);
+    CHECK(std::fabs(rusanov_flux(cL, cR, n, kGamma)[0]) > 0.1);
+    // Contact moving with the flow: exact upwind flux of the side it comes from.
+    const Conserved mL = state(1.0, 0.4, 0.0, 1.0), mR = state(0.125, 0.4, 0.0, 1.0);
+    check_state(hllc_flux(mL, mR, n, kGamma), normal_flux(mL, n, kGamma), 1e-14);
+    check_state(hllc_flux(mR, mL, {-n[0], -n[1]}, kGamma), normal_flux(mL, {-n[0], -n[1]}, kGamma), 1e-14);
+    // Supersonic to the right: pure upwind.
+    const Conserved sL = state(1.0, 3.0, 0.5, 1.0), sR = state(0.5, 2.5, -0.5, 0.8);
+    check_state(hllc_flux(sL, sR, n, kGamma), normal_flux(sL, n, kGamma), 1e-14);
+    // Sod states in +x (reference from an independent Python evaluation of the same formulas).
+    const Conserved F = hllc_flux(to_conserved({1.0, 0.0, 0.0, 1.0}, kGamma),
+                                  to_conserved({0.125, 0.0, 0.0, 0.1}, kGamma), {1.0, 0.0}, kGamma);
+    check_state(F, {0.431067162607704, 0.48995445482769, 0.0, 1.1628640656485}, 1e-12);
+    // numerical_flux() dispatches.
+    check_state(numerical_flux(FluxScheme::Hllc, cL, cR, n, kGamma), hllc_flux(cL, cR, n, kGamma), 0.0);
+    check_state(numerical_flux(FluxScheme::Rusanov, cL, cR, n, kGamma), rusanov_flux(cL, cR, n, kGamma), 0.0);
+    CHECK_THROWS_WITH("unit vector", hllc_flux(cL, cR, {1.0, 1.0}, kGamma));
+}
+
 void test_slip_wall() {
     for (const Primitive& W : kStates)
         for (const Vec2& n : kNormals) {
@@ -152,6 +192,7 @@ int main() {
     cfd_test::run("conversions", test_conversions);
     cfd_test::run("normal flux", test_normal_flux);
     cfd_test::run("rusanov", test_rusanov);
+    cfd_test::run("hllc", test_hllc);
     cfd_test::run("slip wall", test_slip_wall);
     cfd_test::run("failures", test_failures);
     cfd_test::run("oblique shock", test_oblique_shock);

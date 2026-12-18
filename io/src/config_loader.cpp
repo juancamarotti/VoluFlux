@@ -114,7 +114,9 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
     const json& solver = *member(root, "", "solver");
     require_object(solver, "solver", {"type", "flux", "integrator"});
     choice(*member(solver, "solver", "type"), "solver.type", {"compressible_euler"});
-    choice(*member(solver, "solver", "flux"), "solver.flux", {"rusanov"});
+    cfg.flux = choice(*member(solver, "solver", "flux"), "solver.flux", {"rusanov", "hllc"}) == 0
+                   ? fluid::FluxScheme::Rusanov
+                   : fluid::FluxScheme::Hllc;
     choice(*member(solver, "solver", "integrator"), "solver.integrator", {"forward_euler"});
 
     const json& mesh = *member(root, "", "mesh");

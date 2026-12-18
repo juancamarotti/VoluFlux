@@ -72,7 +72,7 @@ void run_simulation(const io::RunConfig& cfg, std::ostream& log) {
     fluid::BoundarySettings boundaries;
     for (const auto& [tag, type] : cfg.boundaries) boundaries.Set(tag, type);
     if (cfg.farfield) boundaries.SetFarfieldState(*cfg.farfield);
-    fluid::CompressibleEulerSolver solver(fluid, cfg.gamma, boundaries);
+    fluid::CompressibleEulerSolver solver(fluid, cfg.gamma, boundaries, cfg.flux);
 
     fluid::FluidSolution solution(fluid);
     for (CellId id : fluid.CellIds()) {

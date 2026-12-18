@@ -76,8 +76,17 @@ them together.
 - Residual `R_i = Σ A_f F_f` with each internal face evaluated once (owner `+=`,
   neighbour `-=`); transmissive faces use the physical flux of the interior state,
   slip walls (outer `slip_wall` and every `solid_wall` face) the reflected-state flux,
-  and far-field faces the Rusanov flux between the interior and the fixed far-field
+  and far-field faces the numerical flux between the interior and the fixed far-field
   state (whose wave speed also enters the time step).
+- Numerical flux on internal and far-field faces (`solver.flux`):
+  - `rusanov`: one dissipation speed for all waves; robust, very diffusive.
+  - `hllc` (Toro, Einfeldt wave speeds from Roe averages): restores the contact and
+    shear waves, so contacts and slip lines stay sharp. Slip walls use the
+    reflected-state wall flux for both choices.
+  - HLLC is known to develop the carbuncle instability on strong shocks aligned with
+    the grid. In the Mach 3 cylinder case it shows only a stable quarter-cell kink of
+    the bow shock next to the symmetry plane; no fix (e.g. HLL blending near strong
+    shocks) is implemented yet.
 - `EstimateDt` returns `CFL · min_i V_i / Σ_e A_e λ_e` over all faces of each cell and
   reports the limiting cell; the caller clips to the end time.
 - `Advance` evaluates the residual once, then tries `dt, dt/2, …` (at most 12
@@ -88,9 +97,9 @@ them together.
 
 ## Known limitations
 
-- Physics: inviscid, first order (constant reconstruction, Rusanov, forward Euler);
-  results are diffusive. Outer sides are `transmissive` (may reflect waves),
-  `slip_wall` or `farfield` (a fixed exterior state through the Rusanov flux; exact
+- Physics: inviscid, first order (constant reconstruction, Rusanov or HLLC, forward
+  Euler); results are diffusive. Outer sides are `transmissive` (may reflect waves),
+  `slip_wall` or `farfield` (a fixed exterior state through the numerical flux; exact
   for supersonic inflow, but not a characteristic non-reflecting condition).
 - Slip-wall pressure `p*` is approximate; for flow leaving a wall faster than about
   `c/γ` it becomes negative and the run stops (impulsive starts above roughly Mach 0.7
@@ -136,7 +145,8 @@ The code follows the *CFD Playground implementation specification v0.2*, stages 
 - The obstacle example uses inflow velocity 0.5 instead of 1.0: with an impulsive start
   at 1.0 the rear face of the obstacle sees `u·n = -1` and the approximate wall pressure
   `p*` becomes negative (spec §6.1), which the solver correctly reports as an error.
-- A third boundary type, `farfield` (fixed exterior state, Rusanov flux), configured
+- `solver.flux: hllc`, an HLLC flux next to the spec's Rusanov flux (the default).
+- A third boundary type, `farfield` (fixed exterior state, numerical flux), configured
   with `boundaries.farfield`; used for supersonic inflow in the bow-shock example.
 - The solid polygon may extend beyond the domain (the spec requires it strictly
   inside); this allows ramps and steps on an outer side.

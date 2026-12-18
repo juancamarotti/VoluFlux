@@ -54,7 +54,7 @@ void test_exact_riemann() {
 }
 
 /// @brief L1 density error per unit length of the Sod tube on n x 2 cells at t = 0.2.
-double sod_error(std::size_t n) {
+double sod_error(std::size_t n, FluxScheme flux) {
     const double h = 1.0 / static_cast<double>(n);
     const fv::CartesianGrid g{n, 2, h, h, {0.0, 0.0}};
     Model model;
@@ -69,7 +69,7 @@ double sod_error(std::size_t n) {
     FluidSolution s(fluid);
     for (CellId id : fluid.CellIds())
         s.State(id) = to_conserved(fluid.GetCell(id).Centroid()[0] < 0.5 ? left : right, kGamma);
-    CompressibleEulerSolver solver(fluid, kGamma, bc);
+    CompressibleEulerSolver solver(fluid, kGamma, bc, flux);
     const double end = 0.2;  // waves stay inside [0.26, 0.86]
     while (end - s.Time() > 1e-12) solver.Advance(s, std::min(end - s.Time(), solver.EstimateDt(s, 0.4)));
 
@@ -86,18 +86,24 @@ double sod_error(std::size_t n) {
 }
 
 void test_sod_convergence() {
-    std::vector<double> errors;
     std::printf("Sod tube, L1 density error at t = 0.2:\n");
-    for (std::size_t n : {100, 200, 400, 800}) {
-        errors.push_back(sod_error(n));
-        const std::size_t k = errors.size() - 1;
-        if (k == 0)
-            std::printf("  n = %4zu  error = %.5e\n", n, errors[k]);
-        else
-            std::printf("  n = %4zu  error = %.5e  observed order = %.3f\n", n, errors[k],
-                        std::log2(errors[k - 1] / errors[k]));
+    std::vector<double> previous;
+    for (FluxScheme flux : {FluxScheme::Rusanov, FluxScheme::Hllc}) {
+        const bool hllc = flux == FluxScheme::Hllc;
+        std::vector<double> errors;
+        for (std::size_t n : {100, 200, 400, 800}) {
+            errors.push_back(sod_error(n, flux));
+            const std::size_t k = errors.size() - 1;
+            std::printf("  %-7s n = %4zu  error = %.5e", hllc ? "hllc" : "rusanov", n, errors[k]);
+            if (k > 0) std::printf("  observed order = %.3f", std::log2(errors[k - 1] / errors[k]));
+            if (hllc) std::printf("  (%.0f%% of rusanov)", 100.0 * errors[k] / previous[k]);
+            std::printf("\n");
+        }
+        for (std::size_t k = 1; k < errors.size(); ++k) CHECK(errors[k] < 0.85 * errors[k - 1]);
+        if (hllc)
+            for (std::size_t k = 0; k < errors.size(); ++k) CHECK(errors[k] < 0.8 * previous[k]);
+        previous = errors;
     }
-    for (std::size_t k = 1; k < errors.size(); ++k) CHECK(errors[k] < 0.85 * errors[k - 1]);
 }
 
 /// @brief x force on the solid, Σ_walls p* n_x A, after running to t_end.

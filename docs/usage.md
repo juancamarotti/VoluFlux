@@ -40,11 +40,11 @@ generator (Visual Studio) the executable is in `build/<Config>/cfd_playground.ex
 
 A JSON file with `schema_version` 1. The example folders hold complete configs.
 Unknown keys and unknown names are rejected with the JSON path of the entry, e.g.
-`solver.flux: unknown value 'hllc' (expected: rusanov)`.
+`solver.flux: unknown value 'roe' (expected: rusanov, hllc)`.
 
 | Key | Meaning |
 |---|---|
-| `solver` | `type: compressible_euler`, `flux: rusanov`, `integrator: forward_euler` |
+| `solver` | `type: compressible_euler`, `flux: rusanov` or `hllc`, `integrator: forward_euler` |
 | `mesh` | `nx`, `ny` (squares), `dx`, `dy`, `origin` [x, y]; optional `merge_threshold` in [0, 1) (default 0 = no cell merging, 0.5 recommended for curved solids) |
 | `geometry` | `null`, or `{"type": "polygon", "vertices": [[x, y], ...]}`: one simple polygon, either orientation, may extend beyond the domain |
 | `gas` | optional `gamma` (default 1.4) |

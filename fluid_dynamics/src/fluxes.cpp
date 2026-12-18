@@ -50,6 +50,51 @@ Conserved rusanov_flux(const Conserved& left, const Conserved& right, const Vec2
     return F;
 }
 
+Conserved hllc_flux(const Conserved& left, const Conserved& right, const Vec2& n, double gamma) {
+    require_unit(n);
+    const Primitive WL = to_primitive(left, gamma), WR = to_primitive(right, gamma);
+    const double unL = WL.u * n[0] + WL.v * n[1], unR = WR.u * n[0] + WR.v * n[1];
+    const double cL = sound_speed(WL, gamma), cR = sound_speed(WR, gamma);
+
+    // Einfeldt wave-speed estimates from Roe averages.
+    const double sL = std::sqrt(WL.rho), sR = std::sqrt(WR.rho), w = 1.0 / (sL + sR);
+    const double u = (sL * WL.u + sR * WR.u) * w, v = (sL * WL.v + sR * WR.v) * w;
+    const double HL = (left[3] + WL.p) / WL.rho, HR = (right[3] + WR.p) / WR.rho;
+    const double H = (sL * HL + sR * HR) * w;
+    const double c = std::sqrt(std::max((gamma - 1.0) * (H - 0.5 * (u * u + v * v)), 0.0));
+    const double un = u * n[0] + v * n[1];
+    const double SL = std::min(unL - cL, un - c), SR = std::max(unR + cR, un + c);
+
+    const Conserved FL = flux_of(left, WL, n), FR = flux_of(right, WR, n);
+    if (SL >= 0.0) return FL;
+    if (SR <= 0.0) return FR;
+
+    const double mL = WL.rho * (SL - unL), mR = WR.rho * (SR - unR);  // mass fluxes relative to S_L, S_R
+    const double S = (WR.p - WL.p + mL * unL - mR * unR) / (mL - mR);
+
+    // Star state on side K: normal velocity S*, tangential velocity unchanged.
+    const auto star = [&](const Conserved& U, const Primitive& W, double SK, double unK) {
+        const double r = W.rho * (SK - unK) / (SK - S);
+        const double du = S - unK;
+        return Conserved{r, r * (W.u + du * n[0]), r * (W.v + du * n[1]),
+                         r * (U[3] / W.rho + du * (S + W.p / (W.rho * (SK - unK))))};
+    };
+    Conserved F{};
+    if (S >= 0.0) {
+        const Conserved Us = star(left, WL, SL, unL);
+        for (std::size_t k = 0; k < F.size(); ++k) F[k] = FL[k] + SL * (Us[k] - left[k]);
+    } else {
+        const Conserved Us = star(right, WR, SR, unR);
+        for (std::size_t k = 0; k < F.size(); ++k) F[k] = FR[k] + SR * (Us[k] - right[k]);
+    }
+    return F;
+}
+
+Conserved numerical_flux(FluxScheme scheme, const Conserved& left, const Conserved& right, const Vec2& n,
+                         double gamma) {
+    return scheme == FluxScheme::Hllc ? hllc_flux(left, right, n, gamma) : rusanov_flux(left, right, n, gamma);
+}
+
 Conserved reflect(const Conserved& U, const Vec2& n) {
     const double mn = U[1] * n[0] + U[2] * n[1];  // ρ uₙ
     return {U[0], U[1] - 2.0 * mn * n[0], U[2] - 2.0 * mn * n[1], U[3]};

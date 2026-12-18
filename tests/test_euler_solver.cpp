@@ -118,15 +118,16 @@ void test_rest_state_preserved() {
     solids.push_back(circle);
     for (const Polygon& solid : solids)
         for (BoundaryType type : {BoundaryType::Transmissive, BoundaryType::SlipWall})
-            for (double merge : {0.0, 0.5}) {
-                Case c = build(g, solid, merge);
-                FluidSolution s(*c.fluid);
-                fill(s, rest);
-                CompressibleEulerSolver solver(*c.fluid, kGamma, outer(type));
-                for (int n = 0; n < 50; ++n) solver.Advance(s, solver.EstimateDt(s, 0.4));
-                CHECK(s.Step() == 50);
-                CHECK(deviation(s, U0) <= 1e-12);
-            }
+            for (double merge : {0.0, 0.5})
+                for (FluxScheme flux : {FluxScheme::Rusanov, FluxScheme::Hllc}) {
+                    Case c = build(g, solid, merge);
+                    FluidSolution s(*c.fluid);
+                    fill(s, rest);
+                    CompressibleEulerSolver solver(*c.fluid, kGamma, outer(type), flux);
+                    for (int n = 0; n < 50; ++n) solver.Advance(s, solver.EstimateDt(s, 0.4));
+                    CHECK(s.Step() == 50);
+                    CHECK(deviation(s, U0) <= 1e-12);
+                }
 }
 
 void test_uniform_flow_and_nonconsecutive_ids() {
@@ -164,7 +165,7 @@ void test_uniform_flow_and_nonconsecutive_ids() {
 }
 
 /// @param merge Cell-merging threshold of the mesh (0: off).
-void check_conservation(double merge) {
+void check_conservation(double merge, FluxScheme flux) {
     const fv::CartesianGrid g{24, 16, 1.0 / 24, 1.0 / 24, {0.0, 0.0}};
     Polygon circle;
     for (int k = 0; k < 20; ++k) {
@@ -179,7 +180,7 @@ void check_conservation(double merge) {
     }
 
     // Transmissive box: Σ_i R_i equals the integrated boundary flux.
-    CompressibleEulerSolver open(*c.fluid, kGamma, outer(BoundaryType::Transmissive));
+    CompressibleEulerSolver open(*c.fluid, kGamma, outer(BoundaryType::Transmissive), flux);
     const CellField<Conserved> R = open.ComputeResidual(s);
     Conserved sum_R{}, boundary{};
     for (const Conserved& r : R.Values())
@@ -195,7 +196,7 @@ void check_conservation(double merge) {
     check_state(sum_R, boundary, 1e-13);
 
     // Closed box with slip walls everywhere: mass and energy are conserved.
-    CompressibleEulerSolver closed(*c.fluid, kGamma, outer(BoundaryType::SlipWall));
+    CompressibleEulerSolver closed(*c.fluid, kGamma, outer(BoundaryType::SlipWall), flux);
     const Conserved before = totals(s);
     for (int n = 0; n < 40; ++n) closed.Advance(s, closed.EstimateDt(s, 0.4));
     const Conserved after = totals(s);
@@ -204,8 +205,10 @@ void check_conservation(double merge) {
 }
 
 void test_conservation() {
-    check_conservation(0.0);
-    check_conservation(0.5);
+    for (FluxScheme flux : {FluxScheme::Rusanov, FluxScheme::Hllc}) {
+        check_conservation(0.0, flux);
+        check_conservation(0.5, flux);
+    }
 }
 
 void test_time_step() {

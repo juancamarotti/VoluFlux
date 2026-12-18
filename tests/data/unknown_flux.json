@@ -3,7 +3,7 @@
   "application": "fluid_dynamics",
   "solver": {
     "type": "compressible_euler",
-    "flux": "hllc",
+    "flux": "roe",
     "integrator": "forward_euler"
   },
   "mesh": {

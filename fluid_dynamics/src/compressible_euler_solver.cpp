@@ -12,8 +12,8 @@
 namespace cfd::fluid {
 
 CompressibleEulerSolver::CompressibleEulerSolver(const ModelPart& fluid, double gamma,
-                                                 const BoundarySettings& boundaries)
-    : fluid_(&fluid), gamma_(gamma) {
+                                                 const BoundarySettings& boundaries, FluxScheme flux)
+    : fluid_(&fluid), gamma_(gamma), flux_(flux) {
     validate_gamma(gamma);
     if (!fluid.IsRoot() || !fluid.IsTopologyFrozen())
         throw std::invalid_argument("CompressibleEulerSolver: '" + fluid.FullName() +
@@ -57,14 +57,14 @@ void CompressibleEulerSolver::Assemble(const std::vector<Conserved>& U, std::vec
         const Conserved& left = U[f.owner];
         Conserved F;
         if (f.neighbour != kNone) {
-            F = rusanov_flux(left, U[f.neighbour], f.normal, gamma_);
+            F = numerical_flux(flux_, left, U[f.neighbour], f.normal, gamma_);
             for (std::size_t k = 0; k < 4; ++k) R[f.neighbour][k] -= f.length * F[k];
         } else if (f.boundary == BoundaryType::SlipWall) {
             F = slip_wall_flux(left, f.normal, gamma_);
         } else if (f.boundary == BoundaryType::Farfield) {
-            F = rusanov_flux(left, farfield_, f.normal, gamma_);
+            F = numerical_flux(flux_, left, farfield_, f.normal, gamma_);
         } else {
-            F = normal_flux(left, f.normal, gamma_);  // = Rusanov flux with a copied exterior state
+            F = normal_flux(left, f.normal, gamma_);  // = either flux with a copied exterior state
         }
         for (std::size_t k = 0; k < 4; ++k) R[f.owner][k] += f.length * F[k];
     }

@@ -60,6 +60,8 @@ void test_parse_valid() {
     CHECK(c.mesh.nx == 40 && c.mesh.ny == 20 && c.mesh.dx == 0.025);
     CHECK(c.mesh.merge_threshold == 0.0);  // default: no merging
     CHECK(!c.farfield);
+    CHECK(c.flux == fluid::FluxScheme::Rusanov);
+    CHECK(io::parse_run_config(edited(R"("rusanov")", R"("hllc")"), "/base").flux == fluid::FluxScheme::Hllc);
     const io::RunConfig ff = io::parse_run_config(
         edited(R"("left": "transmissive")",
                R"("left": "farfield", "farfield": {"rho": 1.4, "velocity": [3.0, 0.0], "pressure": 1.0})"),
@@ -90,8 +92,8 @@ void test_parse_valid() {
 
 void test_parse_errors() {
     const auto parse = [](const std::string& text) { return io::parse_run_config(text, "/base"); };
-    CHECK_THROWS_WITH("solver.flux: unknown value 'hllc' (expected: rusanov)",
-                      parse(edited(R"("rusanov")", R"("hllc")")));
+    CHECK_THROWS_WITH("solver.flux: unknown value 'roe' (expected: rusanov, hllc)",
+                      parse(edited(R"("rusanov")", R"("roe")")));
     CHECK_THROWS_WITH("solver.type: unknown value", parse(edited(R"("compressible_euler")", R"("incompressible")")));
     CHECK_THROWS_WITH("solver.integrator: unknown value", parse(edited(R"("forward_euler")", R"("rk4")")));
     CHECK_THROWS_WITH("boundaries.right: unknown value 'outflow' (expected: transmissive, slip_wall, farfield)",
@@ -118,7 +120,7 @@ void test_parse_errors() {
     CHECK_THROWS_WITH("cannot open configuration file", io::load_run_config("/nonexistent/config.json"));
     bool typed = false;
     try {
-        parse(edited(R"("rusanov")", R"("hllc")"));
+        parse(edited(R"("rusanov")", R"("roe")"));
     } catch (const io::ConfigError&) {
         typed = true;
     }

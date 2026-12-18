@@ -112,7 +112,10 @@ tests/    CTest executables with a small header-only check harness
 
 ## Cut-cell mesh (supported geometry)
 
-- No solid, or one simple polygon (either orientation) strictly inside the domain.
+- No solid, or one simple polygon (either orientation). The polygon may extend beyond
+  the domain: it is clipped, so a ramp or a step can sit on an outer side, and the
+  covered parts of the outer sides get no faces. No vertex may lie on the domain
+  boundary, and the solid may not cover the whole domain.
 - Per background square the fluid region `C_i \ Ω_s` must be one piece without holes
   or self-touching points, and each shared grid edge may carry at most one open
   interval. Walls lying on grid edges are supported and counted once (owned by the
@@ -181,6 +184,12 @@ grid, Mach 0.3 impulsive start, slip top/bottom, t = 0.3):
 | 0.3 h | 50 | 1.3e-13 | 0.071192 | 5e-17 | 1.2e-13 |
 | 0.7 h | 50 | 1.3e-13 | 0.071211 | 8e-18 | 1.2e-13 |
 
+**Oblique shock on a 10° ramp** (Mach 2, `cfd::fluid::ObliqueShock` gives β = 39.31°,
+p₂/p₁ = 1.7066, ρ₂/ρ₁ = 1.4584, M₂ = 1.6405): the steady state on two grids, averaged
+behind the shock, must be within 5 % of theory and clearly closer on the finer grid;
+the fitted shock angle must be within 1°. See
+[examples/oblique_shock](examples/oblique_shock/README.md) for the full-size case.
+
 **Other solver checks**: the worked one-step regression (regular and cut cell), rest
 state preserved to 1e-12 around oblique, grid-aligned and circular solids, mass and
 energy conserved to 1e-14 in a closed box, and the global flux balance.
@@ -200,6 +209,7 @@ and figures of the results:
 | [sod_shock_tube](examples/sod_shock_tube/README.md) | Shock, contact and rarefaction against the exact solution; convergence |
 | [obstacle](examples/obstacle/README.md) | Cut cells, slip walls and wave propagation around a rectangle; force on the solid |
 | [naca0012](examples/naca0012/README.md) | NACA 0012 at Mach 0.4, α = 4° with cell merging; surface Cp, lift and drag |
+| [oblique_shock](examples/oblique_shock/README.md) | Mach 2 flow over a 10° ramp against exact oblique-shock theory; grid convergence |
 
 Regenerate the figures after running the examples: `python3 tools/plot_examples.py`
 (needs matplotlib). `tools/naca_airfoil.py` writes other NACA 4-digit profiles into a
@@ -213,7 +223,7 @@ config.
 - Slip-wall pressure `p*` is approximate; for flow leaving a wall faster than about
   `c/γ` it becomes negative and the run stops (impulsive starts above roughly Mach 0.7
   past blunt bodies).
-- Geometry: one simple polygon strictly inside the domain. A square whose fluid part is
+- Geometry: one simple polygon (it may extend beyond the domain). A square whose fluid part is
   split into pieces is rejected, so solids thinner than about two cells (sharp trailing
   edges) need a blunt end. A vertex exactly on a grid line can create a pinch point and
   is rejected; shift the polygon slightly.
@@ -251,12 +261,15 @@ config.
 - The obstacle example uses inflow velocity 0.5 instead of 1.0: with an impulsive start
   at 1.0 the rear face of the obstacle sees `u·n = -1` and the approximate wall pressure
   `p*` becomes negative (spec §6.1), which the solver correctly reports as an error.
+- The solid polygon may extend beyond the domain (the spec requires it strictly
+  inside); this allows ramps and steps on an outer side.
 - Extensions beyond v0.2: cell merging (`mesh.merge_threshold`, off by default), the
   solid force columns in `diagnostics.csv`, the NACA 0012 example and
   `tools/naca_airfoil.py`, `tools/plot_airfoil.py`, `tools/plot_examples.py`, and a
   folder per example with its own README and figures.
 - Points in `.vtu` files are shared between cells (one per node) instead of duplicated.
-- Verification additions: `cfd::fluid::ExactRiemannSolver` (Toro's exact solver) and
+- Verification additions: `cfd::fluid::ExactRiemannSolver` (Toro's exact solver),
+  `cfd::fluid::ObliqueShock` (θ-β-M relation) and
   the Python tools in `tools/`.
 - Interval end points on grid edges are inserted into the cell polygons as collinear
   vertices, so every face's nodes are vertices of the polygons of its cells.

@@ -96,6 +96,88 @@ def exact_riemann(L, R, g, xi):
 
 
 
+def oblique_shock_theory(mach, theta, g=1.4):
+    """Weak oblique shock: (beta, p2/p1, rho2/rho1, M2) for deflection theta (radians)."""
+    def deflection(b):
+        return math.atan(2 / math.tan(b) * (mach**2 * math.sin(b)**2 - 1) / (mach**2 * (g + math.cos(2 * b)) + 2))
+    lo, hi = math.asin(1 / mach), math.pi / 2
+    for _ in range(200):  # angle of maximum deflection (ternary search)
+        a, b = lo + (hi - lo) / 3, hi - (hi - lo) / 3
+        lo, hi = (a, hi) if deflection(a) < deflection(b) else (lo, b)
+    lo, hi = math.asin(1 / mach), lo
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if deflection(mid) < theta else (lo, mid)
+    beta = lo
+    mn = mach * math.sin(beta)
+    p = 1 + 2 * g / (g + 1) * (mn**2 - 1)
+    r = (g + 1) * mn**2 / ((g - 1) * mn**2 + 2)
+    mn2 = math.sqrt((1 + (g - 1) / 2 * mn**2) / (g * mn**2 - (g - 1) / 2))
+    return beta, p, r, mn2 / math.sin(beta - theta)
+
+
+def oblique_shock():
+    import json
+    cfg = json.loads((EXAMPLES / "oblique_shock" / "oblique_shock.json").read_text())
+    ini = cfg["initial"]
+    g = cfg["gas"]["gamma"]
+    rho1, p1, u1 = ini["rho"], ini["pressure"], ini["velocity"][0]
+    mach = u1 / math.sqrt(g * p1 / rho1)
+    (x0, y0), _, (x2, y2) = cfg["geometry"]["vertices"]
+    theta = math.atan2(y2 - y0, x2 - x0)
+    xc = x0 - y0 / math.tan(theta)  # where the ramp meets the bottom wall
+    beta, P2, R2, M2 = oblique_shock_theory(mach, theta, g)
+    t_end, file = snapshots("oblique_shock")[-1]
+    pts, polys, f = read_vtu(file)
+    xmax, ymax = max(p[0] for p in pts), max(p[1] for p in pts)
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 4.2))
+    mach_field = [math.hypot(*v[:2]) / math.sqrt(g * p / r) for v, p, r in zip(f["velocity"], f["pressure"], f["density"])]
+    for ax, vals, label in ((axes[0], [p / p1 for p in f["pressure"]], "p / p₁"), (axes[1], mach_field, "Mach")):
+        coll = PolyCollection([[pts[i][:2] for i in p] for p in polys], array=vals, cmap="viridis", edgecolors="face",
+                              linewidths=0.1)
+        ax.add_collection(coll)
+        ax.fill([xc, xmax, xmax], [0, 0, (xmax - xc) * math.tan(theta)], color="0.6")
+        xs = min(xmax, xc + ymax / math.tan(beta))
+        ax.plot([xc, xs], [0, (xs - xc) * math.tan(beta)], "w--", lw=1, label=f"theory: β = {math.degrees(beta):.2f}°")
+        ax.axvline(1.2, color="r", lw=0.8, ls=":")
+        ax.set_xlim(0, xmax)
+        ax.set_ylim(0, ymax)
+        ax.set_aspect("equal")
+        plt.colorbar(coll, ax=ax, shrink=0.8, label=label)
+        ax.legend(fontsize=8, loc="upper left")
+    axes[0].set_title(f"pressure at t = {t_end:g} (steady); red: profile line x = 1.2", fontsize=10)
+    axes[1].set_title(f"Mach number (free stream {mach:.1f}, ramp {math.degrees(theta):.0f}°)", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(EXAMPLES / "oblique_shock" / "oblique_shock.png", dpi=DPI)
+
+    # Profiles along x = 1.2 against the exact piecewise-constant solution.
+    x_cut = 1.2
+    rows = []
+    for k, p in enumerate(polys):
+        xs_ = [pts[i][0] for i in p]
+        if min(xs_) <= x_cut < max(xs_):
+            yc = sum(pts[i][1] for i in p) / len(p)
+            rows.append((yc, f["pressure"][k] / p1, f["density"][k] / rho1, mach_field[k]))
+    rows.sort()
+    y_ramp = (x_cut - xc) * math.tan(theta)
+    y_shock = (x_cut - xc) * math.tan(beta)
+    fig, axes = plt.subplots(1, 3, figsize=(14, 3.6))
+    for ax, k, name, before, after in ((axes[0], 1, "p / p₁", 1.0, P2), (axes[1], 2, "ρ / ρ₁", 1.0, R2),
+                                       (axes[2], 3, "Mach", mach, M2)):
+        ax.plot([after, after, before, before], [y_ramp, y_shock, y_shock, ymax], "k-", lw=1.2, label="exact")
+        ax.plot([r[k] for r in rows], [r[0] for r in rows], "o", ms=2.5, label="VoluFlux")
+        ax.axhline(y_ramp, color="0.6", lw=3)
+        ax.set_xlabel(name)
+        ax.set_ylabel("y")
+        ax.set_title(f"{name} along x = {x_cut}", fontsize=10)
+    axes[0].legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(EXAMPLES / "oblique_shock" / "oblique_shock_profiles.png", dpi=DPI)
+    print(f"oblique_shock: theory beta = {math.degrees(beta):.3f} deg, p2/p1 = {P2:.4f}, rho2/rho1 = {R2:.4f}, "
+          f"M2 = {M2:.4f}")
+
+
 def uniform():
     snaps = snapshots("uniform")
     fig, axes = plt.subplots(1, 2, figsize=(13, 3.6), gridspec_kw={"width_ratios": [1.4, 1]})
@@ -188,7 +270,8 @@ def naca0012():
                     "--out", str(EXAMPLES / "naca0012" / "naca0012.png"), "--dpi", str(DPI)], check=True)
 
 
-ALL = {"uniform": uniform, "sod_shock_tube": sod_shock_tube, "obstacle": obstacle, "naca0012": naca0012}
+ALL = {"uniform": uniform, "sod_shock_tube": sod_shock_tube, "obstacle": obstacle, "naca0012": naca0012,
+       "oblique_shock": oblique_shock}
 
 if __name__ == "__main__":
     names = sys.argv[1:] or list(ALL)

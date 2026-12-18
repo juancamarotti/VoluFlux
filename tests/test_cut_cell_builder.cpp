@@ -274,7 +274,8 @@ void test_rejections() {
     };
     CHECK_THROWS_WITH("solid polygon: polygon edges 0 and 2 intersect",
                       build({{0.5, 0.5}, {2.5, 2.5}, {2.5, 0.5}, {0.5, 2.0}}));
-    CHECK_THROWS_WITH("not strictly inside", build({{0.5, 0.5}, {3.0, 0.5}, {2.5, 2.5}}));
+    CHECK_THROWS_WITH("lies on the boundary of the domain", build({{0.5, 0.5}, {3.0, 0.5}, {2.5, 2.5}, {0.0, 1.5}}));
+    CHECK_THROWS_WITH("covers the whole domain", build({{-1.0, -1.0}, {5.0, -1.0}, {5.0, 5.0}, {-1.0, 5.0}}));
     CHECK_THROWS_WITH("square (1, 1): fluid region has a hole", build({{1.2, 1.2}, {1.8, 1.2}, {1.8, 1.8}, {1.2, 1.8}}));
     CHECK_THROWS_WITH("square (1, 1): fluid region is disconnected",
                       build({{0.5, 1.4}, {2.5, 1.4}, {2.5, 1.6}, {0.5, 1.6}}));
@@ -301,6 +302,33 @@ void test_rejections() {
 }
 
 }  // namespace
+
+void test_solid_beyond_domain() {
+    // A 10° ramp rising from the bottom wall at x = 0.503 and leaving through the
+    // right side: the solid is clipped, the covered parts of the bottom and right
+    // sides get no faces, and the wall faces follow the ramp.
+    const CartesianGrid g{20, 10, 0.1, 0.1, {0.0, 0.0}};
+    const double t = std::tan(10.0 * std::numbers::pi / 180.0);
+    const double xc = 0.503;
+    const Polygon ramp{{xc - 0.1 / t, -0.1}, {2.5, -0.1}, {2.5, (2.5 - xc) * t}};
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    const GridCellMap map = CutCellBuilder(g, 0.5).Build(fluid, ramp);
+    const MeshSummary s = check_mesh(fluid, g, map);
+    const double h = (2.0 - xc) * t;  // ramp height at the right side
+    CHECK_NEAR(s.fluid_area, 2.0 - 0.5 * (2.0 - xc) * h, 1e-13);
+    CHECK_NEAR(s.wall_length, (2.0 - xc) / std::cos(10.0 * std::numbers::pi / 180.0), 1e-13);
+    double bottom = 0.0, right = 0.0;
+    for (FaceId fid : fluid.FaceIds()) {
+        const Face& f = fluid.GetFace(fid);
+        if (f.Kind() != FaceKind::OuterBoundary) continue;
+        const std::string& tag = fluid.GetConditionForFace(fid).Tag();
+        if (tag == "bottom") bottom += f.Length();
+        if (tag == "right") right += f.Length();
+    }
+    CHECK_NEAR(bottom, xc, 1e-13);
+    CHECK_NEAR(right, 1.0 - h, 1e-13);
+}
 
 void test_cell_merging() {
     const CartesianGrid g{20, 20, 0.05, 0.05, {0.0, 0.0}};
@@ -349,5 +377,6 @@ int main() {
     cfd_test::run("vertices on grid nodes", test_vertices_on_grid_nodes);
     cfd_test::run("rejections", test_rejections);
     cfd_test::run("cell merging", test_cell_merging);
+    cfd_test::run("solid beyond the domain", test_solid_beyond_domain);
     return cfd_test::summary("test_cut_cell_builder");
 }

@@ -221,10 +221,18 @@ GridCellMap CutCellBuilder::Build(ModelPart& root, const std::optional<Polygon>&
         const double xmin = grid_.XLine(0), xmax = grid_.XLine(nx), ymin = grid_.YLine(0), ymax = grid_.YLine(ny);
         for (std::size_t k = 0; k < solid->size(); ++k) {
             const Vec2& v = (*solid)[k];
-            if (!(v[0] > xmin + tol && v[0] < xmax - tol && v[1] > ymin + tol && v[1] < ymax - tol))
+            // The solid may extend beyond the domain (it is clipped), but a
+            // vertex on the domain boundary would touch it at a single point.
+            const bool inside_x = v[0] > xmin - tol && v[0] < xmax + tol;
+            const bool inside_y = v[1] > ymin - tol && v[1] < ymax + tol;
+            const bool on_boundary =
+                (inside_y && (std::fabs(v[0] - xmin) <= tol || std::fabs(v[0] - xmax) <= tol)) ||
+                (inside_x && (std::fabs(v[1] - ymin) <= tol || std::fabs(v[1] - ymax) <= tol));
+            if (on_boundary)
                 throw std::invalid_argument("solid polygon: vertex " + std::to_string(k) + " (" + num(v[0]) + ", " +
-                                            num(v[1]) + ") is not strictly inside the domain [" + num(xmin) + ", " +
-                                            num(xmax) + "] x [" + num(ymin) + ", " + num(ymax) + "]");
+                                            num(v[1]) + ") lies on the boundary of the domain [" + num(xmin) + ", " +
+                                            num(xmax) + "] x [" + num(ymin) + ", " + num(ymax) +
+                                            "]; move it inside or outside");
         }
         for (const Vec2& v : *body) {
             lo = {std::min(lo[0], v[0]), std::min(lo[1], v[1])};
@@ -294,6 +302,8 @@ GridCellMap CutCellBuilder::Build(ModelPart& root, const std::optional<Polygon>&
             plans.push_back(std::move(plan));
         }
     }
+
+    if (plans.empty()) throw std::invalid_argument("solid polygon: covers the whole domain; no fluid cell is left");
 
     // 4-5. Sort polygon edges into grid-edge slots or interior wall faces.
     std::map<SlotKey, Slot> slots;

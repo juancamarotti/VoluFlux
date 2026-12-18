@@ -31,7 +31,9 @@ namespace cfd::fv {
 /// Cell IDs are `1 + i + nx * j`; node, face and condition IDs are assigned
 /// sequentially. A cell is CellKind::Cut if it has an embedded-wall face.
 ///
-/// Supported input: no solid, or one simple polygon strictly inside the domain.
+/// Supported input: no solid, or one simple polygon. The polygon may extend
+/// beyond the domain (it is clipped to it, e.g. a ramp on the bottom wall), but
+/// no vertex may lie on the domain boundary.
 /// Rejected with std::invalid_argument naming the square and the reason:
 /// a fluid region that is disconnected, has a hole, or touches itself; more
 /// than one open interval on a shared grid edge; and fluid regions whose area

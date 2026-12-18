@@ -13,6 +13,7 @@
 #include "cfd/fluid/exact_riemann_solver.hpp"
 #include "cfd/fluid/fluxes.hpp"
 #include "cfd/fluid/ideal_gas.hpp"
+#include "cfd/fluid/oblique_shock.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
 #include "test_support.hpp"
 
@@ -182,9 +183,95 @@ void test_cylinder_translation() {
 
 }  // namespace
 
+/// @brief Steady Mach 2 flow over a 10° ramp compared with oblique-shock theory.
+struct RampResult {
+    double pressure_ratio, density_ratio, mach, shock_angle;  ///< Averages behind the shock; β in degrees.
+};
+
+RampResult run_ramp(std::size_t n) {
+    // Domain [0, 1] x [0, 0.5], ramp corner at x = 0.25 on the bottom wall; the
+    // solid extends beyond the domain and is clipped.
+    const double h = 1.0 / static_cast<double>(n), xc = 0.25;
+    const double theta = 10.0 * std::numbers::pi / 180.0, t = std::tan(theta);
+    const fv::CartesianGrid g{n, n / 2, h, h, {0.0, 0.0}};
+    const Polygon ramp{{xc - 0.1 / t, -0.1}, {1.5, -0.1}, {1.5, (1.5 - xc) * t}};
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    const fv::GridCellMap map = fv::CutCellBuilder(g, 0.5).Build(fluid, ramp);
+    BoundarySettings bc;
+    for (const char* side : {"left", "right", "top"}) bc.Set(side, BoundaryType::Transmissive);
+    bc.Set("bottom", BoundaryType::SlipWall);
+    FluidSolution s(fluid);
+    const Primitive W1{1.4, 2.0, 0.0, 1.0};  // c = 1, Mach 2
+    for (CellId id : fluid.CellIds()) s.State(id) = to_conserved(W1, kGamma);
+    CompressibleEulerSolver solver(fluid, kGamma, bc);
+    while (1.0 - s.Time() > 1e-12) solver.Advance(s, std::min(1.0 - s.Time(), solver.EstimateDt(s, 0.4)));
+
+    const ObliqueShock exact(2.0, theta, kGamma);
+    const double tb = std::tan(exact.ShockAngle());
+    RampResult r{};
+    std::size_t count = 0;
+    for (CellId id : fluid.CellIds()) {
+        const Vec2 c = fluid.GetCell(id).Centroid();
+        if (c[0] < 0.55 || c[0] > 0.85 || c[1] < (c[0] - xc) * t + 3.0 * h || c[1] > (c[0] - xc) * tb - 5.0 * h)
+            continue;  // clear of the smeared shock and the wall layer
+        const Primitive w = to_primitive(s.State(id), kGamma);
+        r.pressure_ratio += w.p / W1.p;
+        r.density_ratio += w.rho / W1.rho;
+        r.mach += std::hypot(w.u, w.v) / sound_speed(w, kGamma);
+        ++count;
+    }
+    r.pressure_ratio /= static_cast<double>(count);
+    r.density_ratio /= static_cast<double>(count);
+    r.mach /= static_cast<double>(count);
+
+    // Shock position per grid column: where p falls through the mid level; fit a line.
+    const double mid = 0.5 * (1.0 + exact.PressureRatio()) * W1.p;
+    double sx = 0, sy = 0, sxx = 0, sxy = 0, m = 0;
+    for (std::size_t i = 0; i < g.Nx(); ++i) {
+        const double x = g.XLine(i) + 0.5 * h;
+        if (x < 0.45 || x > 0.75) continue;
+        for (std::size_t j = 0; j + 1 < g.Ny(); ++j) {
+            const auto a = map.CellAt(i, j), b = map.CellAt(i, j + 1);
+            if (!a || !b || *a == *b) continue;
+            const double pa = to_primitive(s.State(*a), kGamma).p, pb = to_primitive(s.State(*b), kGamma).p;
+            const double ya = fluid.GetCell(*a).Centroid()[1], yb = fluid.GetCell(*b).Centroid()[1];
+            if (pa >= mid && pb < mid) {
+                const double y = ya + (pa - mid) / (pa - pb) * (yb - ya);
+                sx += x, sy += y, sxx += x * x, sxy += x * y, m += 1;
+            }
+        }
+    }
+    r.shock_angle = std::atan((m * sxy - sx * sy) / (m * sxx - sx * sx)) * 180.0 / std::numbers::pi;
+    return r;
+}
+
+void test_oblique_shock_ramp() {
+    const ObliqueShock exact(2.0, 10.0 * std::numbers::pi / 180.0, kGamma);
+    const double beta = exact.ShockAngle() * 180.0 / std::numbers::pi;
+    double previous = 1.0;
+    for (std::size_t n : {40, 80}) {
+        const RampResult r = run_ramp(n);
+        const double ep = std::fabs(r.pressure_ratio / exact.PressureRatio() - 1.0);
+        std::printf("  ramp n = %zu: p2/p1 = %.4f (exact %.4f), rho2/rho1 = %.4f (exact %.4f), M2 = %.4f "
+                    "(exact %.4f), beta = %.2f deg (exact %.2f)\n",
+                    n, r.pressure_ratio, exact.PressureRatio(), r.density_ratio, exact.DensityRatio(), r.mach,
+                    exact.DownstreamMach(), r.shock_angle, beta);
+        // First order: the numerical wall layer turns the flow slightly less than
+        // 10°, so the shock is a little weak; the error shrinks with h.
+        CHECK(ep < 0.05);
+        CHECK(ep < 0.8 * previous);  // clearly closer on the finer grid
+        previous = ep;
+        CHECK(std::fabs(r.density_ratio / exact.DensityRatio() - 1.0) < 0.05);
+        CHECK(std::fabs(r.mach / exact.DownstreamMach() - 1.0) < 0.02);
+        CHECK(std::fabs(r.shock_angle - beta) < 1.0);
+    }
+}
+
 int main() {
     cfd_test::run("exact Riemann solver", test_exact_riemann);
     cfd_test::run("Sod convergence", test_sod_convergence);
     cfd_test::run("cylinder translation", test_cylinder_translation);
+    cfd_test::run("oblique shock on a ramp", test_oblique_shock_ramp);
     return cfd_test::summary("test_verification");
 }

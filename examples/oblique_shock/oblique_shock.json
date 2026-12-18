@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "application": "fluid_dynamics",
+  "solver": {
+    "type": "compressible_euler",
+    "flux": "rusanov",
+    "integrator": "forward_euler"
+  },
+  "mesh": {
+    "nx": 200,
+    "ny": 100,
+    "dx": 0.01,
+    "dy": 0.01,
+    "origin": [
+      0.0,
+      0.0
+    ],
+    "merge_threshold": 0.5
+  },
+  "geometry": {
+    "type": "polygon",
+    "vertices": [
+      [
+        -0.067128181962,
+        -0.1
+      ],
+      [
+        2.5,
+        -0.1
+      ],
+      [
+        2.5,
+        0.352653961417
+      ]
+    ]
+  },
+  "gas": {
+    "gamma": 1.4
+  },
+  "initial": {
+    "type": "uniform",
+    "rho": 1.4,
+    "velocity": [
+      2.0,
+      0.0
+    ],
+    "pressure": 1.0
+  },
+  "boundaries": {
+    "left": "transmissive",
+    "right": "transmissive",
+    "bottom": "slip_wall",
+    "top": "transmissive"
+  },
+  "time": {
+    "end": 3.0,
+    "cfl": 0.4
+  },
+  "output": {
+    "directory": "out",
+    "write_every": 250
+  }
+}

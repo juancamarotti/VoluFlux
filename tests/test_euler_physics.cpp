@@ -1,9 +1,11 @@
 #include <cmath>
+#include <numbers>
 #include <vector>
 
 #include "cfd/fluid/fluxes.hpp"
 #include "cfd/fluid/ideal_gas.hpp"
 #include "cfd/fluid/inadmissible_state.hpp"
+#include "cfd/fluid/oblique_shock.hpp"
 #include "test_support.hpp"
 
 using namespace cfd;
@@ -119,6 +121,31 @@ void test_failures() {
     validate_gamma(kDefaultGamma);
 }
 
+void test_oblique_shock() {
+    const double deg = std::numbers::pi / 180.0;
+    // Reference values (NACA 1135 tables / standard θ-β-M charts), γ = 1.4.
+    const ObliqueShock a(2.0, 10.0 * deg, 1.4);
+    CHECK_NEAR(a.ShockAngle() / deg, 39.3139, 1e-4);
+    CHECK_NEAR(a.PressureRatio(), 1.70658, 1e-5);
+    CHECK_NEAR(a.DensityRatio(), 1.45843, 1e-5);
+    CHECK_NEAR(a.DownstreamMach(), 1.64052, 1e-5);
+    const ObliqueShock b(3.0, 20.0 * deg, 1.4);
+    CHECK_NEAR(b.ShockAngle() / deg, 37.7636, 1e-4);
+    CHECK_NEAR(b.PressureRatio(), 3.77126, 1e-5);
+    CHECK_NEAR(b.DownstreamMach(), 1.99413, 1e-5);
+    CHECK_NEAR(ObliqueShock::MaxDeflection(2.0, 1.4) / deg, 22.9735, 1e-3);
+
+    // No deflection: a Mach wave with no jump.
+    const ObliqueShock mach_wave(2.0, 0.0, 1.4);
+    CHECK_NEAR(mach_wave.ShockAngle(), std::asin(0.5), 1e-12);
+    CHECK_NEAR(mach_wave.PressureRatio(), 1.0, 1e-12);
+
+    CHECK_THROWS_WITH("detaches", ObliqueShock(2.0, 25.0 * deg, 1.4));
+    CHECK_THROWS_WITH("Mach number", ObliqueShock(0.8, 5.0 * deg, 1.4));
+    CHECK_THROWS(ObliqueShock(2.0, -1.0 * deg, 1.4));
+    CHECK_THROWS(ObliqueShock(2.0, 10.0 * deg, 1.0));
+}
+
 }  // namespace
 
 int main() {
@@ -127,5 +154,6 @@ int main() {
     cfd_test::run("rusanov", test_rusanov);
     cfd_test::run("slip wall", test_slip_wall);
     cfd_test::run("failures", test_failures);
+    cfd_test::run("oblique shock", test_oblique_shock);
     return cfd_test::summary("test_euler_physics");
 }

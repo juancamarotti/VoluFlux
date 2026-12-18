@@ -9,7 +9,7 @@
 #include "cfd/core/model_part.hpp"
 #include "cfd/core/types.hpp"
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 
 /// @brief Dense geometry of one face, in `FaceIds()` order.
 struct ProjectionFace {
@@ -74,4 +74,4 @@ private:
     double min_cosine_found_ = 1.0;
 };
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

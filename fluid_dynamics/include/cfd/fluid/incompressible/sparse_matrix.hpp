@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 
 /// @brief Entry `(row, column, value)` used to assemble a SparseMatrix.
 struct Triplet {
@@ -38,4 +38,4 @@ private:
     std::vector<double> values_;
 };
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

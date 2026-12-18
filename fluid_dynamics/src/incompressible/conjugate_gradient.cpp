@@ -1,11 +1,11 @@
-#include "cfd/incompressible/conjugate_gradient.hpp"
+#include "cfd/fluid/incompressible/conjugate_gradient.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <vector>
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 namespace {
 
 double dot(std::span<const double> a, std::span<const double> b) {
@@ -58,4 +58,4 @@ CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, st
     return {max_iterations, residual, false};
 }
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

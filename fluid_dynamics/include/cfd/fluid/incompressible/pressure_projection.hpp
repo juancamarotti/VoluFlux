@@ -6,11 +6,11 @@
 #include <span>
 
 #include "cfd/core/types.hpp"
-#include "cfd/incompressible/conjugate_gradient.hpp"
-#include "cfd/incompressible/projection_geometry.hpp"
-#include "cfd/incompressible/sparse_matrix.hpp"
+#include "cfd/fluid/incompressible/conjugate_gradient.hpp"
+#include "cfd/fluid/incompressible/projection_geometry.hpp"
+#include "cfd/fluid/incompressible/sparse_matrix.hpp"
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 
 /// @brief Outcome of PressureProjection::Project().
 struct ProjectionResult {
@@ -95,4 +95,4 @@ private:
     std::size_t max_iterations_;
 };
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

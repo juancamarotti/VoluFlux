@@ -1,4 +1,4 @@
-#include "cfd/incompressible/projection_geometry.hpp"
+#include "cfd/fluid/incompressible/projection_geometry.hpp"
 
 #include <cmath>
 #include <numeric>
@@ -7,7 +7,7 @@
 
 #include "cfd/core/cell_field.hpp"
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 
 ProjectionGeometry::ProjectionGeometry(const ModelPart& fluid, double min_cosine) : part_(&fluid) {
     if (!(min_cosine > 0.0 && min_cosine <= 1.0))
@@ -72,4 +72,4 @@ ProjectionGeometry::ProjectionGeometry(const ModelPart& fluid, double min_cosine
     }
 }
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

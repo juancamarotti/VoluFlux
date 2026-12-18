@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 
 /// @brief Thrown when the pressure solver does not converge, or a step leaves
 ///        a non-finite or non-solenoidal field. The solution is left unchanged.
@@ -15,4 +15,4 @@ public:
     explicit SolverFailure(const std::string& what) : std::runtime_error(what) {}
 };
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

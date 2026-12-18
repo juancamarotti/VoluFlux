@@ -1,9 +1,9 @@
-#include "cfd/incompressible/wall_velocities.hpp"
+#include "cfd/fluid/incompressible/wall_velocities.hpp"
 
 #include <cmath>
 #include <stdexcept>
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 
 void WallVelocities::Set(const std::string& tag, const Vec2& velocity) {
     if (!std::isfinite(velocity[0]) || !std::isfinite(velocity[1]))
@@ -17,4 +17,4 @@ const Vec2& WallVelocities::Get(const std::string& tag) const {
     return it->second;
 }
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

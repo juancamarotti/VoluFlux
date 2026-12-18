@@ -12,17 +12,17 @@
 #include "cfd/core/face_field.hpp"
 #include "cfd/core/model.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
-#include "cfd/incompressible/conjugate_gradient.hpp"
-#include "cfd/incompressible/incompressible_solution.hpp"
-#include "cfd/incompressible/pressure_projection.hpp"
-#include "cfd/incompressible/projection_geometry.hpp"
-#include "cfd/incompressible/solver_failure.hpp"
-#include "cfd/incompressible/sparse_matrix.hpp"
-#include "cfd/incompressible/wall_velocities.hpp"
+#include "cfd/fluid/incompressible/conjugate_gradient.hpp"
+#include "cfd/fluid/incompressible/incompressible_solution.hpp"
+#include "cfd/fluid/incompressible/pressure_projection.hpp"
+#include "cfd/fluid/incompressible/projection_geometry.hpp"
+#include "cfd/fluid/incompressible/solver_failure.hpp"
+#include "cfd/fluid/incompressible/sparse_matrix.hpp"
+#include "cfd/fluid/incompressible/wall_velocities.hpp"
 #include "test_support.hpp"
 
 using namespace cfd;
-using namespace cfd::incompressible;
+using namespace cfd::fluid::incompressible;
 
 namespace {
 

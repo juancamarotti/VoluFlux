@@ -9,7 +9,7 @@
 #include "cfd/core/model_part.hpp"
 #include "cfd/core/types.hpp"
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 
 class IncompressibleSolver;
 
@@ -76,4 +76,4 @@ private:
     std::size_t step_ = 0;
 };
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

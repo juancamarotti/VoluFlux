@@ -1,9 +1,9 @@
-#include "cfd/incompressible/sparse_matrix.hpp"
+#include "cfd/fluid/incompressible/sparse_matrix.hpp"
 
 #include <algorithm>
 #include <stdexcept>
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 
 SparseMatrix::SparseMatrix(std::size_t n, std::vector<Triplet> triplets) {
     for (const Triplet& t : triplets)
@@ -48,4 +48,4 @@ double SparseMatrix::At(std::size_t row, std::size_t column) const {
     return 0.0;
 }
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

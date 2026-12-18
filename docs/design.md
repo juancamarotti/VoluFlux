@@ -9,7 +9,7 @@ core/include/cfd/core/   one header per class:
   types.hpp       IDs, Vec2, Polygon, vector helpers
   measures.hpp    polygon area/centroid, segment measures
   node.hpp, cell.hpp, face.hpp, condition.hpp   entities (+ CellKind, FaceKind)
-  model_part.hpp, model.hpp, cell_field.hpp
+  model_part.hpp, model.hpp, cell_field.hpp, face_field.hpp
 geometry/include/cfd/geometry/   cfd::geometry — polygon validation, subtraction (Boost.Geometry)
 finite_volume/include/cfd/fv/    cfd::fv — CartesianGrid, GridCellMap, CutCellBuilder,
                                  boundary tags, closure check
@@ -20,19 +20,20 @@ examples/<name>/                 config, README and figures of each example
 tools/                           check_vtu.py (sanity checks), plot_vtu.py (PNG of a field),
                                  naca_airfoil.py (profile generator), plot_airfoil.py,
                                  plot_examples.py (figures of the example READMEs)
-fluid_dynamics/include/cfd/fluid/  cfd::fluid — Conserved/Primitive states, ideal-gas
-                                 conversions and admissibility, normal/Rusanov/slip-wall
-                                 fluxes, InadmissibleState exception, BoundarySettings,
-                                 FluidSolution, CompressibleEulerSolver
-incompressible/include/cfd/incompressible/  cfd::incompressible — incompressible solver
-                                 (projection method; see [incompressible.md](incompressible.md)):
+fluid_dynamics/                  both flow solvers, one library (cfd::fluid_dynamics):
+  include/cfd/fluid/             cfd::fluid — compressible Euler: Conserved/Primitive states,
+                                 ideal-gas conversions and admissibility, fluxes, boundary
+                                 settings, FluidSolution, CompressibleEulerSolver
+  include/cfd/fluid/incompressible/  cfd::fluid::incompressible — incompressible Navier-Stokes
+                                 (projection method, see [incompressible.md](incompressible.md)):
                                  IncompressibleSolution, WallVelocities, ProjectionGeometry,
                                  SparseMatrix, conjugate_gradient, PressureProjection
+  src/, src/incompressible/      sources of the two solvers
 tests/    CTest executables with a small header-only check harness
 ```
 
 The libraries depend on each other in this order: `core` → `geometry` →
-`finite_volume`; `core` → `fluid_dynamics`; `core` → `incompressible`; `io` uses both; the `cli` executable ties
+`finite_volume`; `core` → `fluid_dynamics`; `io` uses both; the `cli` executable ties
 them together.
 
 ## Model and model parts

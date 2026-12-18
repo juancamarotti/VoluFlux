@@ -5,9 +5,9 @@
 #include <cstddef>
 #include <span>
 
-#include "cfd/incompressible/sparse_matrix.hpp"
+#include "cfd/fluid/incompressible/sparse_matrix.hpp"
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 
 /// @brief Outcome of conjugate_gradient().
 struct CgResult {
@@ -35,4 +35,4 @@ struct CgResult {
 CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, std::span<double> x, double tolerance,
                             std::size_t max_iterations, double reference_norm = 0.0);
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

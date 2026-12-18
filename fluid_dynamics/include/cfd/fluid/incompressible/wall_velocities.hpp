@@ -7,7 +7,7 @@
 
 #include "cfd/core/types.hpp"
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 
 /// @brief Velocity of every wall, keyed by the condition tag of its faces
 ///        (`left`, `right`, `bottom`, `top`, `solid_wall`).
@@ -33,4 +33,4 @@ private:
     std::map<std::string, Vec2> velocities_;  ///< Tag -> wall velocity.
 };
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

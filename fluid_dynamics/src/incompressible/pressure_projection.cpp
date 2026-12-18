@@ -1,4 +1,4 @@
-#include "cfd/incompressible/pressure_projection.hpp"
+#include "cfd/fluid/incompressible/pressure_projection.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -6,9 +6,9 @@
 #include <stdexcept>
 #include <vector>
 
-#include "cfd/incompressible/solver_failure.hpp"
+#include "cfd/fluid/incompressible/solver_failure.hpp"
 
-namespace cfd::incompressible {
+namespace cfd::fluid::incompressible {
 namespace {
 
 SparseMatrix assemble(const ProjectionGeometry& g) {
@@ -184,4 +184,4 @@ ProjectionResult PressureProjection::Project(std::span<double> q, double scale, 
     return result;
 }
 
-}  // namespace cfd::incompressible
+}  // namespace cfd::fluid::incompressible

@@ -44,7 +44,7 @@ Unknown keys and unknown names are rejected with the JSON path of the entry, e.g
 
 | Key | Meaning |
 |---|---|
-| `solver` | `type: compressible_euler`, `flux: rusanov` or `hllc`, `integrator: forward_euler` |
+| `solver` | `type: compressible_euler`; `flux`: `rusanov` or `hllc`; `integrator`: `forward_euler` or `ssp_rk2`; optional `reconstruction`: `constant` (default) or `linear` (needs `ssp_rk2`); optional `wall_pressure`: `reflected` (default) or `exact`. Second order: `"reconstruction": "linear", "integrator": "ssp_rk2", "wall_pressure": "exact"` |
 | `mesh` | `nx`, `ny` (squares), `dx`, `dy`, `origin` [x, y]; optional `merge_threshold` in [0, 1) (default 0 = no cell merging, 0.5 recommended for curved solids) |
 | `geometry` | `null`, or `{"type": "polygon", "vertices": [[x, y], ...]}`: one simple polygon, either orientation, may extend beyond the domain |
 | `gas` | optional `gamma` (default 1.4) |

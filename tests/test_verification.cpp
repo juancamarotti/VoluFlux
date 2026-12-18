@@ -1,6 +1,8 @@
 // Verification against exact solutions (spec §8.4): exact Riemann solver,
-// Sod tube grid refinement, and flow past a cylinder translated by fractions
-// of a cell. Measured values are printed so the README table can be reproduced.
+// Sod tube grid refinement, flow past a cylinder translated by fractions of a
+// cell, wall reflections, smooth advection order, oblique and bow shocks; the
+// second-order scheme is checked against the first-order one. Measured values
+// are printed so the tables in docs/verification.md can be reproduced.
 
 #include <cmath>
 #include <cstdio>
@@ -54,7 +56,7 @@ void test_exact_riemann() {
 }
 
 /// @brief L1 density error per unit length of the Sod tube on n x 2 cells at t = 0.2.
-double sod_error(std::size_t n, FluxScheme flux) {
+double sod_error(std::size_t n, const SolverOptions& options) {
     const double h = 1.0 / static_cast<double>(n);
     const fv::CartesianGrid g{n, 2, h, h, {0.0, 0.0}};
     Model model;
@@ -69,7 +71,7 @@ double sod_error(std::size_t n, FluxScheme flux) {
     FluidSolution s(fluid);
     for (CellId id : fluid.CellIds())
         s.State(id) = to_conserved(fluid.GetCell(id).Centroid()[0] < 0.5 ? left : right, kGamma);
-    CompressibleEulerSolver solver(fluid, kGamma, bc, flux);
+    CompressibleEulerSolver solver(fluid, kGamma, bc, options);
     const double end = 0.2;  // waves stay inside [0.26, 0.86]
     while (end - s.Time() > 1e-12) solver.Advance(s, std::min(end - s.Time(), solver.EstimateDt(s, 0.4)));
 
@@ -85,24 +87,139 @@ double sod_error(std::size_t n, FluxScheme flux) {
     return err / (2.0 * h);  // divide by the tube height
 }
 
+/// @brief Second-order scheme: limited linear reconstruction with SSP-RK2.
+const SolverOptions kSecondOrder{.reconstruction = Reconstruction::Linear, .integrator = TimeIntegrator::SspRk2};
+
 void test_sod_convergence() {
     std::printf("Sod tube, L1 density error at t = 0.2:\n");
-    std::vector<double> previous;
-    for (FluxScheme flux : {FluxScheme::Rusanov, FluxScheme::Hllc}) {
-        const bool hllc = flux == FluxScheme::Hllc;
+    const std::vector<std::pair<const char*, SolverOptions>> schemes{
+        {"rusanov", {}}, {"hllc", {.flux = FluxScheme::Hllc}}, {"rusanov 2nd", kSecondOrder}};
+    std::vector<double> first;
+    for (const auto& [name, options] : schemes) {
         std::vector<double> errors;
         for (std::size_t n : {100, 200, 400, 800}) {
-            errors.push_back(sod_error(n, flux));
+            errors.push_back(sod_error(n, options));
             const std::size_t k = errors.size() - 1;
-            std::printf("  %-7s n = %4zu  error = %.5e", hllc ? "hllc" : "rusanov", n, errors[k]);
+            std::printf("  %-11s n = %4zu  error = %.5e", name, n, errors[k]);
             if (k > 0) std::printf("  observed order = %.3f", std::log2(errors[k - 1] / errors[k]));
-            if (hllc) std::printf("  (%.0f%% of rusanov)", 100.0 * errors[k] / previous[k]);
+            if (!first.empty()) std::printf("  (%.0f%% of rusanov)", 100.0 * errors[k] / first[k]);
             std::printf("\n");
         }
         for (std::size_t k = 1; k < errors.size(); ++k) CHECK(errors[k] < 0.85 * errors[k - 1]);
-        if (hllc)
-            for (std::size_t k = 0; k < errors.size(); ++k) CHECK(errors[k] < 0.8 * previous[k]);
-        previous = errors;
+        if (first.empty())
+            first = errors;
+        else
+            for (std::size_t k = 0; k < errors.size(); ++k) CHECK(errors[k] < 0.8 * first[k]);
+    }
+}
+
+/// @brief L1 density error of a Gaussian density pulse advected at constant
+///        velocity and pressure (an exact contact solution) on an n x m grid of
+///        the unit square (m = 2: along x; m = n: diagonally).
+double pulse_error(std::size_t n, std::size_t m, const SolverOptions& options) {
+    const double h = 1.0 / static_cast<double>(n);
+    const fv::CartesianGrid g{n, m, h, h, {0.0, 0.0}};
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    fv::CutCellBuilder(g).Build(fluid, std::nullopt);
+    const bool diagonal = m == n;
+    BoundarySettings bc;
+    for (const char* side : {"left", "right"}) bc.Set(side, BoundaryType::Transmissive);
+    for (const char* side : {"bottom", "top"})
+        bc.Set(side, diagonal ? BoundaryType::Transmissive : BoundaryType::SlipWall);
+    const Vec2 u = diagonal ? Vec2{0.5, 0.5} : Vec2{1.0, 0.0};
+    const Vec2 start = diagonal ? Vec2{0.3, 0.3} : Vec2{0.3, 0.0};
+    const double width = diagonal ? 0.1 : 0.08, end = diagonal ? 0.6 : 0.4;
+    const auto density = [&](const Vec2& x, double t) {
+        const double dx = x[0] - start[0] - u[0] * t, dy = diagonal ? x[1] - start[1] - u[1] * t : 0.0;
+        return 1.0 + 0.5 * std::exp(-(dx * dx + dy * dy) / (width * width));
+    };
+    FluidSolution s(fluid);
+    for (CellId id : fluid.CellIds())
+        s.State(id) = to_conserved({density(fluid.GetCell(id).Centroid(), 0.0), u[0], u[1], 1.0}, kGamma);
+    CompressibleEulerSolver solver(fluid, kGamma, bc, options);
+    while (end - s.Time() > 1e-12) solver.Advance(s, std::min(end - s.Time(), solver.EstimateDt(s, 0.4)));
+    double err = 0.0, area = 0.0;
+    for (CellId id : fluid.CellIds()) {
+        const Cell& c = fluid.GetCell(id);
+        err += c.Area() * std::fabs(to_primitive(s.State(id), kGamma).rho - density(c.Centroid(), end));
+        area += c.Area();
+    }
+    return err / area;
+}
+
+void test_smooth_order() {
+    std::printf("Smooth density pulse, L1 density error:\n");
+    for (std::size_t dims : {1, 2}) {
+        const std::vector<std::size_t> grids = dims == 1 ? std::vector<std::size_t>{50, 100, 200, 400}
+                                                         : std::vector<std::size_t>{25, 50, 100};
+        for (const auto& [name, options] : {std::pair<const char*, SolverOptions>{"1st order", {}},
+                                            std::pair<const char*, SolverOptions>{"2nd order", kSecondOrder}}) {
+            std::vector<double> errors;
+            for (std::size_t n : grids) {
+                errors.push_back(pulse_error(n, dims == 1 ? 2 : n, options));
+                std::printf("  %s %s n = %3zu  error = %.4e", dims == 1 ? "along x " : "diagonal", name, n,
+                            errors.back());
+                if (errors.size() > 1)
+                    std::printf("  order = %.2f", std::log2(errors[errors.size() - 2] / errors.back()));
+                std::printf("\n");
+            }
+            // Mean order over the refinements: about 2 for the second-order scheme;
+            // the first-order one is still pre-asymptotic (0.4-0.7) on this narrow pulse.
+            const double order = std::log2(errors.front() / errors.back()) / static_cast<double>(errors.size() - 1);
+            if (options.reconstruction == Reconstruction::Linear)
+                CHECK(order > 1.8);
+            else
+                CHECK(order > 0.3 && order < 1.2);
+        }
+    }
+}
+
+/// @brief L1 density error of gas moving with velocity u along a tube whose
+///        left end is a slip wall, against the exact wall Riemann problem.
+double wall_error(std::size_t n, double u, const SolverOptions& options) {
+    const double h = 1.0 / static_cast<double>(n);
+    const fv::CartesianGrid g{n, 2, h, h, {0.0, 0.0}};
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    fv::CutCellBuilder(g).Build(fluid, std::nullopt);
+    BoundarySettings bc;
+    bc.Set("left", BoundaryType::SlipWall);
+    bc.Set("right", BoundaryType::Transmissive);
+    bc.Set("bottom", BoundaryType::SlipWall);
+    bc.Set("top", BoundaryType::SlipWall);
+    const Primitive gas{1.4, u, 0.0, 1.0};  // c = 1
+    FluidSolution s(fluid);
+    for (CellId id : fluid.CellIds()) s.State(id) = to_conserved(gas, kGamma);
+    CompressibleEulerSolver solver(fluid, kGamma, bc, options);
+    const double end = 0.25;
+    while (end - s.Time() > 1e-12) solver.Advance(s, std::min(end - s.Time(), solver.EstimateDt(s, 0.4)));
+    const ExactRiemannSolver exact({1.4, -u, 0.0, 1.0}, gas, kGamma);  // mirror | gas, wall at x = 0
+    double err = 0.0;
+    for (CellId id : fluid.CellIds()) {
+        const Cell& c = fluid.GetCell(id);
+        err += c.Area() * std::fabs(to_primitive(s.State(id), kGamma).rho - exact.Sample(c.Centroid()[0] / end).rho);
+    }
+    return err / (2.0 * h);
+}
+
+void test_wall_reflection() {
+    std::printf("Gas against / away from a wall, L1 density error at t = 0.25:\n");
+    const SolverOptions exact_wall{.wall_pressure = WallPressureModel::Exact};
+    for (double u : {-2.0, 1.5}) {  // compression (reflected shock), expansion at 1.5c
+        for (const auto& [name, options] : {std::pair<const char*, SolverOptions>{"reflected", {}},
+                                            std::pair<const char*, SolverOptions>{"exact", exact_wall}}) {
+            if (u > 0.0 && options.wall_pressure == WallPressureModel::Reflected) {
+                // p* = p + ρu² - (u + c)ρu < 0: the reflected model must stop.
+                CHECK_THROWS_WITH("nonphysical slip-wall pressure", wall_error(100, u, options));
+                continue;
+            }
+            const double e1 = wall_error(100, u, options), e2 = wall_error(200, u, options);
+            std::printf("  u = %+.1f  %-9s n = 100: %.4e  n = 200: %.4e  order = %.2f\n", u, name, e1, e2,
+                        std::log2(e1 / e2));
+            CHECK(e2 < 0.8 * e1);
+            CHECK(e2 < 0.05);
+        }
     }
 }
 
@@ -194,7 +311,7 @@ struct RampResult {
     double pressure_ratio, density_ratio, mach, shock_angle;  ///< Averages behind the shock; β in degrees.
 };
 
-RampResult run_ramp(std::size_t n) {
+RampResult run_ramp(std::size_t n, const SolverOptions& options = {}) {
     // Domain [0, 1] x [0, 0.5], ramp corner at x = 0.25 on the bottom wall; the
     // solid extends beyond the domain and is clipped.
     const double h = 1.0 / static_cast<double>(n), xc = 0.25;
@@ -210,7 +327,7 @@ RampResult run_ramp(std::size_t n) {
     FluidSolution s(fluid);
     const Primitive W1{1.4, 2.0, 0.0, 1.0};  // c = 1, Mach 2
     for (CellId id : fluid.CellIds()) s.State(id) = to_conserved(W1, kGamma);
-    CompressibleEulerSolver solver(fluid, kGamma, bc);
+    CompressibleEulerSolver solver(fluid, kGamma, bc, options);
     while (1.0 - s.Time() > 1e-12) solver.Advance(s, std::min(1.0 - s.Time(), solver.EstimateDt(s, 0.4)));
 
     const ObliqueShock exact(2.0, theta, kGamma);
@@ -255,7 +372,7 @@ RampResult run_ramp(std::size_t n) {
 void test_oblique_shock_ramp() {
     const ObliqueShock exact(2.0, 10.0 * std::numbers::pi / 180.0, kGamma);
     const double beta = exact.ShockAngle() * 180.0 / std::numbers::pi;
-    double previous = 1.0;
+    double previous = 1.0, first_order_40 = 1.0;
     for (std::size_t n : {40, 80}) {
         const RampResult r = run_ramp(n);
         const double ep = std::fabs(r.pressure_ratio / exact.PressureRatio() - 1.0);
@@ -271,7 +388,14 @@ void test_oblique_shock_ramp() {
         CHECK(std::fabs(r.density_ratio / exact.DensityRatio() - 1.0) < 0.05);
         CHECK(std::fabs(r.mach / exact.DownstreamMach() - 1.0) < 0.02);
         CHECK(std::fabs(r.shock_angle - beta) < 1.0);
+        if (n == 40) first_order_40 = ep;
     }
+    const RampResult r = run_ramp(40, kSecondOrder);
+    const double ep = std::fabs(r.pressure_ratio / exact.PressureRatio() - 1.0);
+    std::printf("  ramp n = 40, 2nd order: p2/p1 = %.4f (exact %.4f), rho2/rho1 = %.4f, M2 = %.4f, beta = %.2f deg\n",
+                r.pressure_ratio, exact.PressureRatio(), r.density_ratio, r.mach, r.shock_angle);
+    CHECK(ep < 0.5 * first_order_40);
+    CHECK(std::fabs(r.shock_angle - beta) < 0.5);
 }
 
 /// @brief Steady Mach 3 flow past a cylinder (upper half, symmetry plane at y = 0).
@@ -280,7 +404,7 @@ struct BowShockResult {
     double standoff;             ///< Distance from the shock (mid pressure) to the cylinder, on the axis.
 };
 
-BowShockResult run_bow_shock(std::size_t n_per_radius) {
+BowShockResult run_bow_shock(std::size_t n_per_radius, const SolverOptions& options = {}) {
     const double R = 0.5, cx = 1.0, h = R / static_cast<double>(n_per_radius);
     const auto squares = [h](double length) { return static_cast<std::size_t>(std::lround(length / h)); };
     const fv::CartesianGrid g{squares(2.0), squares(1.5), h, h, {0.0, 0.0}};
@@ -301,7 +425,7 @@ BowShockResult run_bow_shock(std::size_t n_per_radius) {
     bc.SetFarfieldState(inflow);
     FluidSolution s(fluid);
     for (CellId id : fluid.CellIds()) s.State(id) = to_conserved({1.4, 0.0, 0.0, 1.0}, kGamma);  // start at rest
-    CompressibleEulerSolver solver(fluid, kGamma, bc);
+    CompressibleEulerSolver solver(fluid, kGamma, bc, options);
     const double end = 8.0;
     while (end - s.Time() > 1e-12) solver.Advance(s, std::min(end - s.Time(), solver.EstimateDt(s, 0.4)));
 
@@ -330,7 +454,7 @@ void test_cylinder_bow_shock() {
     const double pitot = std::pow((g + 1) * M * M / 2, g / (g - 1)) *
                          std::pow((g + 1) / (2 * g * M * M - (g - 1)), 1 / (g - 1));
     const double billig = 0.386 * std::exp(4.67 / (M * M)) * 0.5;
-    double previous = 1.0;
+    double previous = 1.0, first_order_10 = 1.0;
     for (std::size_t n : {10, 20}) {
         const BowShockResult r = run_bow_shock(n);
         std::printf("  bow shock, %zu cells per radius: stagnation p = %.3f (pitot %.3f), standoff = %.4f "
@@ -344,12 +468,25 @@ void test_cylinder_bow_shock() {
         CHECK(ep < 0.7 * previous);
         previous = ep;
         CHECK(std::fabs(r.standoff / billig - 1.0) < 0.2);
+        if (n == 10) first_order_10 = ep;
     }
+    // Second order needs the exact wall pressure: behind the cylinder the
+    // reconstructed flow leaves the wall fast enough to make the reflected p* negative.
+    SolverOptions options = kSecondOrder;
+    options.wall_pressure = WallPressureModel::Exact;
+    const BowShockResult r = run_bow_shock(10, options);
+    const double ep = std::fabs(r.stagnation_pressure / pitot - 1.0);
+    std::printf("  bow shock, 10 cells per radius, 2nd order, exact wall: stagnation p = %.3f, standoff = %.4f\n",
+                r.stagnation_pressure, r.standoff);
+    CHECK(ep < 0.7 * first_order_10);  // 6.5 % vs 11.3 %: max cell pressure on a coarse grid
+    CHECK(std::fabs(r.standoff / billig - 1.0) < 0.2);
 }
 
 int main() {
     cfd_test::run("exact Riemann solver", test_exact_riemann);
     cfd_test::run("Sod convergence", test_sod_convergence);
+    cfd_test::run("smooth advection order", test_smooth_order);
+    cfd_test::run("wall reflection", test_wall_reflection);
     cfd_test::run("cylinder translation", test_cylinder_translation);
     cfd_test::run("oblique shock on a ramp", test_oblique_shock_ramp);
     cfd_test::run("bow shock on a cylinder", test_cylinder_bow_shock);

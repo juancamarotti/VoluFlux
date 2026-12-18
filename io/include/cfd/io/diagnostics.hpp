@@ -4,6 +4,7 @@
 
 #include "cfd/core/model_part.hpp"
 #include "cfd/fluid/fluid_solution.hpp"
+#include "cfd/fluid/wall_pressure_model.hpp"
 
 namespace cfd::io {
 
@@ -20,9 +21,13 @@ struct Diagnostics {
 ///
 /// The force sums the slip-wall pressure p* (the pressure the wall flux
 /// applies) times the wall normal, which points into the solid, over every
-/// embedded-wall face. It is the momentum the solver removes from the gas.
+/// embedded-wall face, from the cell-average state with the `wall` model.
+/// With constant reconstruction it is exactly the momentum the solver removes
+/// from the gas; with linear reconstruction the solver uses face values, so
+/// the two differ by the reconstruction error.
 /// @throws fluid::InadmissibleState if a state, or a wall pressure, is
 ///         inadmissible.
-Diagnostics compute_diagnostics(const ModelPart& fluid, const fluid::FluidSolution& solution, double gamma);
+Diagnostics compute_diagnostics(const ModelPart& fluid, const fluid::FluidSolution& solution, double gamma,
+                                fluid::WallPressureModel wall = fluid::WallPressureModel::Reflected);
 
 }  // namespace cfd::io

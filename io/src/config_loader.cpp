@@ -112,12 +112,26 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
     choice(*member(root, "", "application"), "application", {"fluid_dynamics"});
 
     const json& solver = *member(root, "", "solver");
-    require_object(solver, "solver", {"type", "flux", "integrator"});
+    require_object(solver, "solver", {"type", "flux", "integrator", "reconstruction", "wall_pressure"});
     choice(*member(solver, "solver", "type"), "solver.type", {"compressible_euler"});
-    cfg.flux = choice(*member(solver, "solver", "flux"), "solver.flux", {"rusanov", "hllc"}) == 0
+    fluid::SolverOptions& opt = cfg.solver;
+    opt.flux = choice(*member(solver, "solver", "flux"), "solver.flux", {"rusanov", "hllc"}) == 0
                    ? fluid::FluxScheme::Rusanov
                    : fluid::FluxScheme::Hllc;
-    choice(*member(solver, "solver", "integrator"), "solver.integrator", {"forward_euler"});
+    opt.integrator = choice(*member(solver, "solver", "integrator"), "solver.integrator",
+                            {"forward_euler", "ssp_rk2"}) == 0
+                         ? fluid::TimeIntegrator::ForwardEuler
+                         : fluid::TimeIntegrator::SspRk2;
+    if (solver.contains("reconstruction"))
+        opt.reconstruction = choice(solver.at("reconstruction"), "solver.reconstruction", {"constant", "linear"}) == 0
+                                 ? fluid::Reconstruction::Constant
+                                 : fluid::Reconstruction::Linear;
+    if (solver.contains("wall_pressure"))
+        opt.wall_pressure = choice(solver.at("wall_pressure"), "solver.wall_pressure", {"reflected", "exact"}) == 0
+                                ? fluid::WallPressureModel::Reflected
+                                : fluid::WallPressureModel::Exact;
+    if (opt.reconstruction == fluid::Reconstruction::Linear && opt.integrator == fluid::TimeIntegrator::ForwardEuler)
+        fail("solver.reconstruction", "'linear' needs integrator 'ssp_rk2' (forward Euler is unstable with it)");
 
     const json& mesh = *member(root, "", "mesh");
     require_object(mesh, "mesh", {"nx", "ny", "dx", "dy", "origin", "merge_threshold"});

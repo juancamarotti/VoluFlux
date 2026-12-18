@@ -75,35 +75,58 @@ them together.
 
 - Residual `R_i = Σ A_f F_f` with each internal face evaluated once (owner `+=`,
   neighbour `-=`); transmissive faces use the physical flux of the interior state,
-  slip walls (outer `slip_wall` and every `solid_wall` face) the reflected-state flux,
+  slip walls (outer `slip_wall` and every `solid_wall` face) the wall flux `(0, p* n, 0)`,
   and far-field faces the numerical flux between the interior and the fixed far-field
   state (whose wave speed also enters the time step).
 - Numerical flux on internal and far-field faces (`solver.flux`):
   - `rusanov`: one dissipation speed for all waves; robust, very diffusive.
   - `hllc` (Toro, Einfeldt wave speeds from Roe averages): restores the contact and
-    shear waves, so contacts and slip lines stay sharp. Slip walls use the
-    reflected-state wall flux for both choices.
+    shear waves, so contacts and slip lines stay sharp. Slip walls use the wall
+    flux for both choices.
   - HLLC is known to develop the carbuncle instability on strong shocks aligned with
     the grid. In the Mach 3 cylinder case it shows only a stable quarter-cell kink of
     the bow shock next to the symmetry plane; no fix (e.g. HLL blending near strong
     shocks) is implemented yet.
+- Slip-wall pressure `p*` (`solver.wall_pressure`), with uₙ the velocity towards the wall:
+  - `reflected` (default): `p + ρuₙ² + (|uₙ| + c)ρuₙ`, the Rusanov flux against the
+    mirrored state. Negative once gas leaves the wall faster than about `c/γ`.
+  - `exact`: the exact wall Riemann problem; a reflected shock for uₙ > 0, a
+    rarefaction `p (1 + (γ−1)uₙ/(2c))^(2γ/(γ−1))` for uₙ ≤ 0. Positive until vacuum
+    (uₙ ≤ −5c for γ = 1.4). Checked against `ExactRiemannSolver` to 1e-9.
+- Reconstruction (`solver.reconstruction`):
+  - `constant` (default): cell averages, first order.
+  - `linear`: least-squares gradients of ρ, u, v, p (weights 1/|d|², over cells sharing
+    an internal face; works unchanged on cut and merged cells), limited with
+    Barth–Jespersen so face values stay within the range of the cell and its
+    neighbours. A cell whose neighbours do not span two directions keeps a zero
+    gradient; a face value with ρ ≤ 0 or p ≤ 0 falls back to the cell average. All
+    faces, including walls, far-field and transmissive faces, use the face values.
+- Time integration (`solver.integrator`): `forward_euler`, or `ssp_rk2` (Heun, same
+  CFL limit, two residual evaluations per step). `linear` with `forward_euler` is
+  rejected by the config loader because it is unstable.
 - `EstimateDt` returns `CFL · min_i V_i / Σ_e A_e λ_e` over all faces of each cell and
   reports the limiting cell; the caller clips to the end time.
 - `Advance` evaluates the residual once, then tries `dt, dt/2, …` (at most 12
-  halvings) until every trial state is finite with `ρ > 0`, `p > 0`. Only an accepted
-  update is committed. A nonphysical slip-wall pressure stops the step with an error.
+  halvings) until every trial state is finite with `ρ > 0`, `p > 0` (with `ssp_rk2`:
+  both stages; a nonphysical wall pressure in the second stage also triggers a
+  retry). Only an accepted update is committed. A nonphysical slip-wall pressure of
+  the current state stops the step with an error.
+- The solid force in `diagnostics.csv` uses cell averages; with `linear` it differs
+  from the force the solver applies by the reconstruction error.
 - Rest-state test tolerance: every conserved component stays within `1e-12` of the
   initial value over 50 steps (oblique, grid-aligned and circular solids).
 
 ## Known limitations
 
-- Physics: inviscid, first order (constant reconstruction, Rusanov or HLLC, forward
-  Euler); results are diffusive. Outer sides are `transmissive` (may reflect waves),
+- Physics: inviscid. First order by default; the second-order option is limited
+  (Barth–Jespersen), so it drops to first order at shocks and smooth extrema, and costs
+  about 3× more per step. Outer sides are `transmissive` (may reflect waves),
   `slip_wall` or `farfield` (a fixed exterior state through the numerical flux; exact
   for supersonic inflow, but not a characteristic non-reflecting condition).
-- Slip-wall pressure `p*` is approximate; for flow leaving a wall faster than about
-  `c/γ` it becomes negative and the run stops (impulsive starts above roughly Mach 0.7
-  past blunt bodies).
+- The default (`reflected`) slip-wall pressure becomes negative for flow leaving a
+  wall faster than about `c/γ` and the run stops (impulsive starts above roughly Mach
+  0.7 past blunt bodies, and second-order runs with strong expansions behind bodies).
+  Use `wall_pressure: exact` there.
 - Geometry: one simple polygon (it may extend beyond the domain). A square whose fluid part is
   split into pieces is rejected, so solids thinner than about two cells (sharp trailing
   edges) need a blunt end. A vertex exactly on a grid line can create a pinch point and
@@ -146,6 +169,9 @@ The code follows the *CFD Playground implementation specification v0.2*, stages 
   at 1.0 the rear face of the obstacle sees `u·n = -1` and the approximate wall pressure
   `p*` becomes negative (spec §6.1), which the solver correctly reports as an error.
 - `solver.flux: hllc`, an HLLC flux next to the spec's Rusanov flux (the default).
+- `solver.integrator: ssp_rk2`, `solver.reconstruction` and `solver.wall_pressure`
+  (second order in space and time, exact wall pressure); the spec's scheme stays the
+  default. `CompressibleEulerSolver` takes these choices as one `SolverOptions`.
 - A third boundary type, `farfield` (fixed exterior state, numerical flux), configured
   with `boundaries.farfield`; used for supersonic inflow in the bow-shock example.
 - The solid polygon may extend beyond the domain (the spec requires it strictly

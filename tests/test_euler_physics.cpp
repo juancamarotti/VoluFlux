@@ -2,6 +2,7 @@
 #include <numbers>
 #include <vector>
 
+#include "cfd/fluid/exact_riemann_solver.hpp"
 #include "cfd/fluid/fluxes.hpp"
 #include "cfd/fluid/ideal_gas.hpp"
 #include "cfd/fluid/inadmissible_state.hpp"
@@ -137,6 +138,31 @@ void test_slip_wall() {
     CHECK(wall_pressure(to_conserved({1.0, 2.0, 0.0, 1.0}, kGamma), {1.0, 0.0}, kGamma) > 1.0);
 }
 
+void test_exact_wall_pressure() {
+    // Wall Riemann problem: the mirror state on the far side gives u* = 0 and p*
+    // at the wall; compare with an independent exact Riemann solver.
+    const Vec2 n{0.6, 0.8}, t{-0.8, 0.6};
+    const double rho = 1.4, p = 1.0;  // c = 1
+    for (double un : {-4.0, -2.0, -1.0, -0.3, 0.0, 0.4, 1.0, 2.5, 6.0}) {
+        const Conserved U = to_conserved({rho, un * n[0] + 0.7 * t[0], un * n[1] + 0.7 * t[1], p}, kGamma);
+        const double exact = ExactRiemannSolver({rho, un, 0.0, p}, {rho, -un, 0.0, p}, kGamma).Sample(0.0).p;
+        CHECK_NEAR(wall_pressure(U, n, kGamma, WallPressureModel::Exact), exact, 1e-9 * exact);
+        const Conserved F = slip_wall_flux(U, n, kGamma, WallPressureModel::Exact);
+        check_state(F, {0.0, exact * n[0], exact * n[1], 0.0}, 1e-9 * exact);
+    }
+    // Reflected model unchanged: u_n = 1 gives p + ρ + 2ρ.
+    const Conserved U = to_conserved({rho, 1.0, 0.0, p}, kGamma);
+    CHECK_NEAR(wall_pressure(U, {1.0, 0.0}, kGamma), 5.2, 1e-14);
+    // Gas leaving at 1.5c: the reflected p* is negative, the exact one positive.
+    const Conserved away = to_conserved({rho, -1.5, 0.0, p}, kGamma);
+    CHECK_THROWS_WITH("nonphysical slip-wall pressure", wall_pressure(away, {1.0, 0.0}, kGamma));
+    CHECK_NEAR(wall_pressure(away, {1.0, 0.0}, kGamma, WallPressureModel::Exact), std::pow(0.7, 7.0), 1e-14);
+    // Vacuum beyond u_n = -2c/(γ-1) = -5c.
+    const Conserved vacuum = to_conserved({rho, -5.5, 0.0, p}, kGamma);
+    CHECK_THROWS_WITH("nonphysical slip-wall pressure",
+                      wall_pressure(vacuum, {1.0, 0.0}, kGamma, WallPressureModel::Exact));
+}
+
 void test_failures() {
     CHECK_THROWS_WITH("non-positive density", to_primitive({-1.0, 0.0, 0.0, 1.0}, kGamma));
     CHECK_THROWS_WITH("non-positive pressure", to_primitive({1.0, 2.0, 0.0, 1.0}, kGamma));  // kinetic > total
@@ -194,6 +220,7 @@ int main() {
     cfd_test::run("rusanov", test_rusanov);
     cfd_test::run("hllc", test_hllc);
     cfd_test::run("slip wall", test_slip_wall);
+    cfd_test::run("exact wall pressure", test_exact_wall_pressure);
     cfd_test::run("failures", test_failures);
     cfd_test::run("oblique shock", test_oblique_shock);
     return cfd_test::summary("test_euler_physics");

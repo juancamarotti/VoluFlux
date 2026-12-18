@@ -8,7 +8,8 @@
 
 namespace cfd::io {
 
-Diagnostics compute_diagnostics(const ModelPart& fluid, const fluid::FluidSolution& solution, double gamma) {
+Diagnostics compute_diagnostics(const ModelPart& fluid, const fluid::FluidSolution& solution, double gamma,
+                                fluid::WallPressureModel wall) {
     Diagnostics d{std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(), 0.0, 0.0,
                   0.0};
     for (CellId id : fluid.CellIds()) {
@@ -20,7 +21,7 @@ Diagnostics compute_diagnostics(const ModelPart& fluid, const fluid::FluidSoluti
     for (FaceId id : fluid.FaceIds()) {
         const Face& f = fluid.GetFace(id);
         if (f.Kind() != FaceKind::EmbeddedWall) continue;
-        const double p_star = fluid::wall_pressure(solution.State(f.Owner()), f.Normal(), gamma);
+        const double p_star = fluid::wall_pressure(solution.State(f.Owner()), f.Normal(), gamma, wall);
         d.force_x += p_star * f.Normal()[0] * f.Length();
         d.force_y += p_star * f.Normal()[1] * f.Length();
     }

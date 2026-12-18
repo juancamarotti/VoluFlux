@@ -2,23 +2,34 @@
 /// @file
 /// @brief First-order finite-volume solver for the 2D compressible Euler equations.
 
+#include <array>
 #include <cstddef>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "cfd/core/cell_field.hpp"
 #include "cfd/core/model_part.hpp"
 #include "cfd/fluid/boundary_settings.hpp"
 #include "cfd/fluid/conserved.hpp"
-#include "cfd/fluid/flux_scheme.hpp"
 #include "cfd/fluid/fluid_solution.hpp"
+#include "cfd/fluid/solver_options.hpp"
 #include "cfd/fluid/step_result.hpp"
 
 namespace cfd::fluid {
 
-/// @brief Cell-centred finite-volume solver: constant reconstruction, Rusanov
-///        or HLLC flux (FluxScheme), slip-wall, transmissive and far-field
-///        boundaries, forward Euler.
+/// @brief Cell-centred finite-volume solver for the Euler equations with the
+///        numerical choices of SolverOptions: Rusanov or HLLC flux, constant or
+///        limited linear reconstruction, reflected or exact slip-wall pressure,
+///        forward Euler or SSP-RK2; slip-wall, transmissive and far-field
+///        boundaries.
+///
+/// Linear reconstruction: the gradient of the primitive variables (ρ, u, v, p)
+/// of each cell is the weighted least-squares fit (weights 1/|d|²) to the
+/// cells sharing an internal face with it; a cell whose neighbours do not
+/// span two directions keeps a zero gradient. The Barth-Jespersen limiter
+/// keeps every face value within the range of the cell and its neighbours,
+/// and a face value with ρ ≤ 0 or p ≤ 0 falls back to the cell average.
 ///
 /// The semi-discrete balance of cell `i` is `V_i dU_i/dt = -R_i` with the
 /// outward integrated flux `R_i = Σ_f A_f F_f`. Each internal face is evaluated
@@ -34,20 +45,20 @@ public:
     /// @param fluid Root model part with frozen topology.
     /// @param gamma Ratio of specific heats (> 1).
     /// @param boundaries Type for every condition tag used in `fluid`.
-    /// @param flux Numerical flux on internal and far-field faces.
+    /// @param options Numerical choices (defaults: the first-order scheme).
     /// @throws std::invalid_argument for an invalid part or gamma.
     /// @throws std::out_of_range if a condition tag has no boundary type.
     /// @throws std::invalid_argument if a face is Farfield but no far-field
     ///         state is set.
     /// @throws InadmissibleState if the far-field state is inadmissible.
     CompressibleEulerSolver(const ModelPart& fluid, double gamma, const BoundarySettings& boundaries,
-                            FluxScheme flux = FluxScheme::Rusanov);
+                            const SolverOptions& options = {});
 
     /// @brief Ratio of specific heats.
     double Gamma() const noexcept { return gamma_; }
 
-    /// @brief Numerical flux on internal and far-field faces.
-    FluxScheme Flux() const noexcept { return flux_; }
+    /// @brief Numerical choices.
+    const SolverOptions& Options() const noexcept { return options_; }
 
     /// @brief Stable step estimate `CFL · min_i V_i / Σ_e A_e λ_e` over all faces
     ///        of each cell, with the Rusanov wave speed λ_e of each face.
@@ -88,22 +99,34 @@ private:
         double length;          ///< Face length.
         Vec2 normal;            ///< Unit normal out of the owner.
         BoundaryType boundary;  ///< Treatment of a boundary face.
+        Vec2 from_owner;        ///< Face centroid minus owner centroid.
+        Vec2 from_neighbour;    ///< Face centroid minus neighbour centroid (internal faces).
     };
+    using Values = std::array<double, 4>;  ///< Primitive variables ρ, u, v, p.
     static constexpr std::size_t kNone = std::numeric_limits<std::size_t>::max();
 
     /// @brief Throw unless `solution` belongs to this solver's model part.
     void RequireBound(const FluidSolution& solution) const;
     /// @brief Fill `R` (dense) from states `U` (dense).
     void Assemble(const std::vector<Conserved>& U, std::vector<Conserved>& R) const;
+    /// @brief Limited gradients of the primitive variables of `U` (Linear only).
+    void Reconstruct(const std::vector<Conserved>& U) const;
+    /// @brief Conserved state of cell `i` at offset `d` from its centroid.
+    Conserved FaceState(const std::vector<Conserved>& U, std::size_t i, const Vec2& d) const;
+    /// @brief First admissibility error among `states`, with its cell index.
+    bool Admissible(const std::vector<Conserved>& states, std::size_t& bad, std::string& reason) const;
 
     const ModelPart* fluid_;
     double gamma_;
-    FluxScheme flux_;  ///< Flux on internal and far-field faces.
+    SolverOptions options_;  ///< Numerical choices.
     Conserved farfield_{};  ///< Exterior state of Farfield faces (if any).
     std::vector<FaceData> faces_;
     std::vector<double> areas_;     ///< Dense cell areas.
     std::vector<CellId> cell_ids_;  ///< Dense index -> cell ID.
-    std::vector<Conserved> residual_, trial_;  ///< Work buffers.
+    std::vector<std::array<double, 3>> lsq_;  ///< Inverse least-squares matrix (xx, xy, yy) per cell; 0: none.
+    std::vector<Conserved> residual_, stage_residual_, stage_, trial_;  ///< Work buffers.
+    mutable std::vector<Values> prim_;                 ///< Primitive variables per cell.
+    mutable std::vector<std::array<Vec2, 4>> grad_;    ///< Limited gradients per cell.
 };
 
 }  // namespace cfd::fluid

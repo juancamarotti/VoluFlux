@@ -100,12 +100,24 @@ Conserved reflect(const Conserved& U, const Vec2& n) {
     return {U[0], U[1] - 2.0 * mn * n[0], U[2] - 2.0 * mn * n[1], U[3]};
 }
 
-double wall_pressure(const Conserved& U, const Vec2& n, double gamma) {
+double wall_pressure(const Conserved& U, const Vec2& n, double gamma, WallPressureModel model) {
     require_unit(n);
     const Primitive W = to_primitive(U, gamma);
     const double un = W.u * n[0] + W.v * n[1];
-    const double lambda = std::fabs(un) + sound_speed(W, gamma);
-    const double p_star = W.p + W.rho * un * un + lambda * W.rho * un;
+    const double c = sound_speed(W, gamma);
+    double p_star;
+    if (model == WallPressureModel::Exact) {
+        if (un > 0.0) {  // shock reflected from the wall
+            const double K = 0.5 * (gamma + 1.0) * W.rho * un * un;
+            const double B = W.p * (gamma - 1.0) / (gamma + 1.0);
+            p_star = W.p + 0.5 * (K + std::sqrt(K * K + 4.0 * K * (W.p + B)));
+        } else {  // rarefaction; vacuum when the base is not positive
+            const double base = 1.0 + 0.5 * (gamma - 1.0) * un / c;
+            p_star = base > 0.0 ? W.p * std::pow(base, 2.0 * gamma / (gamma - 1.0)) : 0.0;
+        }
+    } else {
+        p_star = W.p + W.rho * un * un + (std::fabs(un) + c) * W.rho * un;
+    }
     if (!(p_star > 0.0) || !std::isfinite(p_star)) {
         std::ostringstream s;
         s.precision(17);
@@ -116,8 +128,8 @@ double wall_pressure(const Conserved& U, const Vec2& n, double gamma) {
     return p_star;
 }
 
-Conserved slip_wall_flux(const Conserved& U, const Vec2& n, double gamma) {
-    const double p_star = wall_pressure(U, n, gamma);
+Conserved slip_wall_flux(const Conserved& U, const Vec2& n, double gamma, WallPressureModel model) {
+    const double p_star = wall_pressure(U, n, gamma, model);
     return {0.0, p_star * n[0], p_star * n[1], 0.0};
 }
 

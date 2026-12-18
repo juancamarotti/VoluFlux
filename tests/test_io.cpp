@@ -60,8 +60,8 @@ void test_parse_valid() {
     CHECK(c.mesh.nx == 40 && c.mesh.ny == 20 && c.mesh.dx == 0.025);
     CHECK(c.mesh.merge_threshold == 0.0);  // default: no merging
     CHECK(!c.farfield);
-    CHECK(c.flux == fluid::FluxScheme::Rusanov);
-    CHECK(io::parse_run_config(edited(R"("rusanov")", R"("hllc")"), "/base").flux == fluid::FluxScheme::Hllc);
+    CHECK(c.solver.flux == fluid::FluxScheme::Rusanov);
+    CHECK(io::parse_run_config(edited(R"("rusanov")", R"("hllc")"), "/base").solver.flux == fluid::FluxScheme::Hllc);
     const io::RunConfig ff = io::parse_run_config(
         edited(R"("left": "transmissive")",
                R"("left": "farfield", "farfield": {"rho": 1.4, "velocity": [3.0, 0.0], "pressure": 1.0})"),

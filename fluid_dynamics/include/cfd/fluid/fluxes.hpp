@@ -11,6 +11,7 @@
 #include "cfd/core/types.hpp"
 #include "cfd/fluid/conserved.hpp"
 #include "cfd/fluid/flux_scheme.hpp"
+#include "cfd/fluid/wall_pressure_model.hpp"
 
 namespace cfd::fluid {
 
@@ -51,18 +52,28 @@ Conserved numerical_flux(FluxScheme scheme, const Conserved& left, const Conserv
 ///        the normal velocity reversed, `u_R = u - 2 (u · n) n`.
 Conserved reflect(const Conserved& U, const Vec2& n);
 
-/// @brief Wall pressure `p* = p + ρ uₙ² + λ ρ uₙ`, `λ = |uₙ| + c`: the pressure
-///        the Rusanov flux exerts against the reflected state.
-/// @throws InadmissibleState if `p*` is not positive and finite (strong
-///         expansion away from the wall); the value is never clipped.
-double wall_pressure(const Conserved& U, const Vec2& n, double gamma);
+/// @brief Slip-wall pressure p* for state `U` next to a wall with unit normal
+///        `n` (pointing into the wall); uₙ = u·n is the velocity towards it.
+///
+/// - WallPressureModel::Reflected: `p* = p + ρ uₙ² + λ ρ uₙ`, `λ = |uₙ| + c`,
+///   the pressure the Rusanov flux exerts against the reflected state.
+/// - WallPressureModel::Exact: exact wall Riemann problem; for uₙ > 0 a shock,
+///   `p* = p + q` with `q = (K + sqrt(K² + 4K(p + B)))/2`, `K = ρuₙ²(γ+1)/2`,
+///   `B = p(γ−1)/(γ+1)`; for uₙ ≤ 0 a rarefaction,
+///   `p* = p (1 + (γ−1)uₙ/(2c))^(2γ/(γ−1))`.
+/// @throws InadmissibleState if `p*` is not positive and finite (Reflected:
+///         strong expansion; Exact: vacuum); the value is never clipped.
+double wall_pressure(const Conserved& U, const Vec2& n, double gamma,
+                     WallPressureModel model = WallPressureModel::Reflected);
 
-/// @brief Stationary slip-wall flux `(0, p* nₓ, p* n_y, 0)`, equal to
-///        `rusanov_flux(U, reflect(U, n), n, gamma)`.
+/// @brief Stationary slip-wall flux `(0, p* nₓ, p* n_y, 0)`; with the
+///        Reflected model it equals `rusanov_flux(U, reflect(U, n), n, gamma)`.
 /// @param U Interior state.
 /// @param n Unit normal pointing from the fluid into the wall.
 /// @param gamma Ratio of specific heats.
+/// @param model Wall-pressure model.
 /// @throws InadmissibleState as wall_pressure().
-Conserved slip_wall_flux(const Conserved& U, const Vec2& n, double gamma);
+Conserved slip_wall_flux(const Conserved& U, const Vec2& n, double gamma,
+                         WallPressureModel model = WallPressureModel::Reflected);
 
 }  // namespace cfd::fluid

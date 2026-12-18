@@ -17,7 +17,7 @@
 ## What it does
 
 - Solves the compressible **Euler equations** in 2D (ideal gas) with a finite-volume method
-  and a choice of **Rusanov or HLLC** flux.
+  and a choice of **Rusanov or HLLC** flux, **first or second order** in space and time.
 - Places a **solid of any polygonal shape** (airfoil, ramp, obstacle) in a regular
   grid. Cells cut by the solid follow its exact outline, and very small ones are
   merged with a neighbour so they do not slow the run down.
@@ -81,7 +81,7 @@ Each example folder has its config, a README explaining the physics, and figures
 
 ## Limitations
 
-First-order accurate and therefore diffusive, inviscid only, one solid polygon,
+Inviscid only (first order by default, optional limited second order), one solid polygon,
 simple outer boundaries (transmissive, slip wall, fixed far-field state),
 single-threaded. Details in
 [docs/design.md](docs/design.md#known-limitations).
@@ -90,4 +90,4 @@ single-threaded. Details in
 
 Implements the *CFD Playground implementation specification v0.2* (stages 1–6),
 extended with cell merging, solids that extend beyond the domain, a far-field
-boundary, the solid force, and the airfoil, oblique-shock and bow-shock examples.
+boundary, HLLC, a second-order scheme, an exact wall pressure, the solid force, and the airfoil, oblique-shock and bow-shock examples.

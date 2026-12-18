@@ -10,15 +10,14 @@
 
 #include "cfd/core/types.hpp"
 #include "cfd/fluid/boundary_type.hpp"
-#include "cfd/fluid/flux_scheme.hpp"
+#include "cfd/fluid/solver_options.hpp"
 #include "cfd/fluid/ideal_gas.hpp"
 #include "cfd/fluid/primitive.hpp"
 
 namespace cfd::io {
 
 /// @brief Run configuration as produced by load_run_config(). The solver type
-///        and integrator are validated but have only one choice each in this
-///        release, so they are not stored; the flux is.
+///        has a single choice and is not stored.
 struct RunConfig {
     /// @brief Background grid (`mesh` section).
     struct Mesh {
@@ -53,7 +52,7 @@ struct RunConfig {
 
     Mesh mesh;                                                ///< Background grid.
     std::optional<Polygon> solid;                             ///< Solid polygon, if any.
-    fluid::FluxScheme flux = fluid::FluxScheme::Rusanov;      ///< `solver.flux`.
+    fluid::SolverOptions solver;                              ///< `solver` section (numerical choices).
     double gamma = fluid::kDefaultGamma;                      ///< Ratio of specific heats.
     Initial initial;                                          ///< Initial condition.
     std::map<std::string, fluid::BoundaryType> boundaries;    ///< left/right/bottom/top.

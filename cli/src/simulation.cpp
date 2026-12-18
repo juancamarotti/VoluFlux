@@ -72,7 +72,7 @@ void run_simulation(const io::RunConfig& cfg, std::ostream& log) {
     fluid::BoundarySettings boundaries;
     for (const auto& [tag, type] : cfg.boundaries) boundaries.Set(tag, type);
     if (cfg.farfield) boundaries.SetFarfieldState(*cfg.farfield);
-    fluid::CompressibleEulerSolver solver(fluid, cfg.gamma, boundaries, cfg.flux);
+    fluid::CompressibleEulerSolver solver(fluid, cfg.gamma, boundaries, cfg.solver);
 
     fluid::FluidSolution solution(fluid);
     for (CellId id : fluid.CellIds()) {
@@ -92,7 +92,7 @@ void run_simulation(const io::RunConfig& cfg, std::ostream& log) {
         snapshots.emplace_back(solution.Time(), name);
         io::write_pvd(out / "run.pvd", snapshots);
     };
-    diagnostics.Append(0, 0.0, 0.0, io::compute_diagnostics(fluid, solution, cfg.gamma));
+    diagnostics.Append(0, 0.0, 0.0, io::compute_diagnostics(fluid, solution, cfg.gamma, cfg.solver.wall_pressure));
     write_snapshot();
     std::size_t last_written = 0;
 
@@ -114,7 +114,7 @@ void run_simulation(const io::RunConfig& cfg, std::ostream& log) {
         if (r.retries > 0)
             log << "warning: step " << solution.Step() << " needed " << r.retries << " halving(s); accepted dt "
                 << r.accepted_dt << "\n";
-        const io::Diagnostics d = io::compute_diagnostics(fluid, solution, cfg.gamma);
+        const io::Diagnostics d = io::compute_diagnostics(fluid, solution, cfg.gamma, cfg.solver.wall_pressure);
         diagnostics.Append(solution.Step(), solution.Time(), r.accepted_dt, d);
         if (solution.Step() % cfg.output.write_every == 0) {
             write_snapshot();

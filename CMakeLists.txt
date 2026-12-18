@@ -54,7 +54,11 @@ if(DOXYGEN_FOUND)
   set(DOXYGEN_QUIET YES)
   set(DOXYGEN_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/docs)
   set(DOXYGEN_USE_MDFILE_AS_MAINPAGE ${CMAKE_SOURCE_DIR}/README.md)
-  doxygen_add_docs(docs ${CMAKE_SOURCE_DIR}/README.md ${CMAKE_SOURCE_DIR}/core/include
+  # Markdown pages and example READMEs (linked from the README), with their figures.
+  set(DOXYGEN_EXCLUDE_PATTERNS "*/out/*")
+  set(DOXYGEN_IMAGE_PATH ${CMAKE_SOURCE_DIR}/docs ${CMAKE_SOURCE_DIR}/examples)
+  doxygen_add_docs(docs ${CMAKE_SOURCE_DIR}/README.md ${CMAKE_SOURCE_DIR}/docs ${CMAKE_SOURCE_DIR}/examples
+                   ${CMAKE_SOURCE_DIR}/core/include
                    ${CMAKE_SOURCE_DIR}/geometry/include ${CMAKE_SOURCE_DIR}/finite_volume/include
                    ${CMAKE_SOURCE_DIR}/fluid_dynamics/include ${CMAKE_SOURCE_DIR}/io/include
                    COMMENT "Generating API documentation")

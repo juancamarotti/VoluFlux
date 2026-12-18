@@ -1,0 +1,86 @@
+# Using VoluFlux
+
+[Back to the README](../README.md)
+
+## Build
+
+Dependencies: CMake ≥ 3.20, a C++20 compiler (tested: GCC 13.3, Clang), the Boost.Geometry
+headers (`libboost-dev`) and nlohmann_json (`nlohmann-json3-dev`). They are found with
+`find_package`; nothing is downloaded. For a non-system install, pass
+`-DCMAKE_PREFIX_PATH=<prefix>`.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+| CMake option | Default | Effect |
+|---|---|---|
+| `CFD_BUILD_TESTS` | ON | Build the CTest executables |
+| `CFD_ENABLE_SANITIZERS` | OFF | AddressSanitizer + UndefinedBehaviorSanitizer (GCC/Clang) |
+| `CFD_WARNINGS_AS_ERRORS` | OFF | `-Werror` (on in CI) |
+| `CFD_DOCS_FAIL_ON_WARNINGS` | OFF | Doxygen warnings fail the `docs` target (on in CI) |
+
+API documentation (needs Doxygen): `cmake --build build --target docs`, then open
+`build/docs/html/index.html`.
+
+## Command line
+
+```sh
+./build/cfd_playground run <config.json> [--output-dir <dir>]
+./build/cfd_playground --help
+```
+
+`--output-dir` overrides the configured output directory. Exit status: 0 success, 1
+invalid configuration or failed run, 2 usage error. With a multi-configuration
+generator (Visual Studio) the executable is in `build/<Config>/cfd_playground.exe`.
+
+## Configuration
+
+A JSON file with `schema_version` 1. The example folders hold complete configs.
+Unknown keys and unknown names are rejected with the JSON path of the entry, e.g.
+`solver.flux: unknown value 'hllc' (expected: rusanov)`.
+
+| Key | Meaning |
+|---|---|
+| `solver` | `type: compressible_euler`, `flux: rusanov`, `integrator: forward_euler` |
+| `mesh` | `nx`, `ny` (squares), `dx`, `dy`, `origin` [x, y]; optional `merge_threshold` in [0, 1) (default 0 = no cell merging, 0.5 recommended for curved solids) |
+| `geometry` | `null`, or `{"type": "polygon", "vertices": [[x, y], ...]}`: one simple polygon, either orientation, may extend beyond the domain |
+| `gas` | optional `gamma` (default 1.4) |
+| `initial` | `uniform` (`rho`, `velocity`, `pressure`) or `riemann_x` (`x_split`, `left`, `right`), evaluated at each cell's fluid centroid |
+| `boundaries` | `left`, `right`, `bottom`, `top`: `transmissive` or `slip_wall`. Solid walls are always slip walls |
+| `time` | `end`; optional `cfl` in (0, 1] (default 0.4) |
+| `output` | `directory` (relative to the config file), `write_every` (steps) |
+
+## Output
+
+In the output directory:
+
+- `snapshot_NNNNNN.vtu`: the initial state, every `write_every` steps and the final
+  state. Cell fields: `density`, `velocity`, `pressure`, `total_energy_density`,
+  `fluid_fraction` (cell area / square area; above 1 for merged cells), `cell_id`,
+  `cell_kind` (0 regular, 1 cut).
+- `run.pvd`: open this in ParaView to step through the snapshots.
+- `diagnostics.csv`: `step,time,dt,min_density,min_pressure,total_mass,force_x,force_y`.
+  The force is the gas pressure on the solid, `Σ_walls p* n A`, with `n` pointing into
+  the solid.
+
+## Tools (Python, `tools/`)
+
+| Script | Purpose |
+|---|---|
+| `check_vtu.py` | Sanity checks of a snapshot (polygons, fractions, finite fields, total area) |
+| `plot_vtu.py` | PNG of one field of a snapshot |
+| `plot_examples.py` | Figures of the example READMEs (run the examples first) |
+| `naca_airfoil.py` | Writes a NACA 4-digit profile into a config |
+| `plot_airfoil.py` | Fields, surface Cp and Cl/Cd history of an airfoil run |
+
+The plotting scripts need matplotlib.
+
+## Continuous integration
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and on pull
+requests: GCC and Clang in Debug and Release with warnings as errors, Clang with
+AddressSanitizer + UndefinedBehaviorSanitizer, and Doxygen with warnings as errors
+(the HTML is uploaded as the `api-docs` artifact).

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="128" viewBox="0 0 520 128" role="img" aria-labelledby="title">
+  <title id="title">VoluFlux</title>
+  <!-- Icon: supersonic flow over a ramp on a Cartesian grid, with the oblique shock. -->
+  <defs>
+    <clipPath id="tile"><rect x="4" y="4" width="120" height="120" rx="24"/></clipPath>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="#10263f"/>
+  <g clip-path="url(#tile)">
+    <g stroke="#ffffff" stroke-opacity="0.09" stroke-width="1">
+      <path d="M19 4V124M34 4V124M49 4V124M64 4V124M79 4V124M94 4V124M109 4V124"/>
+      <path d="M4 19H124M4 34H124M4 49H124M4 64H124M4 79H124M4 94H124M4 109H124"/>
+    </g>
+    <polygon points="42,100 124,100 124,73 " fill="#8fa8c2"/>
+    <rect x="4" y="100" width="120" height="24" fill="#8fa8c2"/>
+    <g fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.92">
+      <polyline points="14,82 54.7,82 112,63.3"/>
+      <polyline points="14,64 66.7,64 112,49.2"/>
+      <polyline points="14,46 78.7,46 112,35.2"/>
+    </g>
+    <line x1="42" y1="100" x2="94" y2="22" stroke="#ff8a3d" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <text x="146" y="74" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="58" font-weight="700" letter-spacing="-1">
+    <tspan fill="#3a7fc1">Volu</tspan><tspan fill="#ff8a3d">Flux</tspan>
+  </text>
+  <text x="149" y="104" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" fill="#7d8b99">
+    Cut-cell compressible flow solver
+  </text>
+</svg>

@@ -1,0 +1,147 @@
+# Design and implementation
+
+[Back to the README](../README.md)
+
+## Code layout
+
+```
+core/include/cfd/core/   one header per class:
+  types.hpp       IDs, Vec2, Polygon, vector helpers
+  measures.hpp    polygon area/centroid, segment measures
+  node.hpp, cell.hpp, face.hpp, condition.hpp   entities (+ CellKind, FaceKind)
+  model_part.hpp, model.hpp, cell_field.hpp
+geometry/include/cfd/geometry/   cfd::geometry — polygon validation, subtraction (Boost.Geometry)
+finite_volume/include/cfd/fv/    cfd::fv — CartesianGrid, GridCellMap, CutCellBuilder,
+                                 boundary tags, closure check
+io/include/cfd/io/               cfd::io — RunConfig, JSON loader, VTK (.vtu/.pvd) and
+                                 diagnostics.csv writers
+cli/                             cfd_playground executable (run driver)
+examples/<name>/                 config, README and figures of each example
+tools/                           check_vtu.py (sanity checks), plot_vtu.py (PNG of a field),
+                                 naca_airfoil.py (profile generator), plot_airfoil.py,
+                                 plot_examples.py (figures of the example READMEs)
+fluid_dynamics/include/cfd/fluid/  cfd::fluid — Conserved/Primitive states, ideal-gas
+                                 conversions and admissibility, normal/Rusanov/slip-wall
+                                 fluxes, InadmissibleState exception, BoundarySettings,
+                                 FluidSolution, CompressibleEulerSolver
+tests/    CTest executables with a small header-only check harness
+```
+
+The libraries depend on each other in this order: `core` → `geometry` →
+`finite_volume`; `core` → `fluid_dynamics`; `io` uses both; the `cli` executable ties
+them together.
+
+## Model and model parts
+
+- Entities are created only on a root part and only before `FreezeTopology()`.
+  Freezing checks that every outer/embedded face has exactly one condition.
+- `Add*` on submodel parts requires frozen topology, is idempotent, propagates to
+  ancestors and applies closure: cell → faces + nodes, face → nodes,
+  condition → face + nodes (never adjacent cells).
+- Getters on a subpart check membership. Errors: `std::invalid_argument` (bad input),
+  `std::out_of_range` (unknown/non-member ID), `std::logic_error` (wrong state).
+
+## Cut-cell mesh
+
+- No solid, or one simple polygon (either orientation). The polygon may extend beyond
+  the domain: it is clipped, so a ramp or a step can sit on an outer side, and the
+  covered parts of the outer sides get no faces. No vertex may lie on the domain
+  boundary, and the solid may not cover the whole domain.
+- Per background square the fluid region `C_i \ Ω_s` must be one piece without holes
+  or self-touching points, and each shared grid edge may carry at most one open
+  interval. Walls lying on grid edges are supported and counted once (owned by the
+  fluid side). Everything else is rejected with the square index and the reason.
+- Tolerance: `max(1e-10 · min(dx, dy), 1000 · ε · L)` (L = largest absolute domain
+  coordinate). Vertices within the tolerance are merged, and snapped onto grid lines.
+  Fluid pieces thinner than the tolerance are treated as round-off and dropped; a
+  cell whose area changes by more than `1e-8 · dx · dy` after merging is rejected.
+- Every cell is checked for closure (`|Σ A n| ≤ 1e-12 (dx + dy)`) before any entity is
+  created; on error the model part is left unchanged.
+- IDs: cell `1 + i + nx·j`; nodes, faces and conditions numbered sequentially.
+- Cell merging (`mesh.merge_threshold`, e.g. 0.5): after the per-square cells pass
+  the checks, each cut cell with fluid fraction below the threshold joins one face
+  neighbour at or above it, preferring the face that points away from the wall, then
+  the longest. The two polygons are joined along their shared face, which is removed;
+  the merged cell keeps the neighbour's ID and grid index, and the map returns that ID
+  for every square it covers. A small cell with no eligible neighbour, or whose union
+  would touch itself, stays unmerged. The solver is unchanged: a merged cell is just a
+  larger polygonal control volume, so conservation and closure still hold exactly.
+  `fluid_fraction` in the `.vtu` files is cell area / square area and exceeds 1 for
+  merged cells.
+- Known limitation: a solid vertex exactly on a grid line (not at a grid node) with the
+  solid on one side forms a pinch point and is rejected; move the vertex or the grid.
+
+## Solver
+
+- Residual `R_i = Σ A_f F_f` with each internal face evaluated once (owner `+=`,
+  neighbour `-=`); transmissive faces use the physical flux of the interior state,
+  slip walls (outer `slip_wall` and every `solid_wall` face) the reflected-state flux.
+- `EstimateDt` returns `CFL · min_i V_i / Σ_e A_e λ_e` over all faces of each cell and
+  reports the limiting cell; the caller clips to the end time.
+- `Advance` evaluates the residual once, then tries `dt, dt/2, …` (at most 12
+  halvings) until every trial state is finite with `ρ > 0`, `p > 0`. Only an accepted
+  update is committed. A nonphysical slip-wall pressure stops the step with an error.
+- Rest-state test tolerance: every conserved component stays within `1e-12` of the
+  initial value over 50 steps (oblique, grid-aligned and circular solids).
+
+## Known limitations
+
+- Physics: inviscid, first order (constant reconstruction, Rusanov, forward Euler);
+  results are diffusive. No characteristic inflow/outflow conditions: outer sides are
+  `transmissive` (may reflect waves) or `slip_wall`.
+- Slip-wall pressure `p*` is approximate; for flow leaving a wall faster than about
+  `c/γ` it becomes negative and the run stops (impulsive starts above roughly Mach 0.7
+  past blunt bodies).
+- Geometry: one simple polygon (it may extend beyond the domain). A square whose fluid part is
+  split into pieces is rejected, so solids thinner than about two cells (sharp trailing
+  edges) need a blunt end. A vertex exactly on a grid line can create a pinch point and
+  is rejected; shift the polygon slightly.
+- Without `mesh.merge_threshold`, small cut cells limit the global time step; the CLI
+  warns when the limiting cell has a fluid fraction below 0.1.
+- Single-threaded; ASCII VTK output.
+
+## Deviations from the specification
+
+The code follows the *CFD Playground implementation specification v0.2*, stages 1–6
+(§10.1), with these differences:
+
+- CMake targets are named `cfd_core`, … with aliases `cfd::core`, … instead of bare
+  `core`, to avoid name clashes when embedded in another project.
+- `Add*` requires frozen topology, so cell closure always sees the final face list
+  (the spec says to populate subparts after topology is complete).
+- Additions beyond the API outline: `ModelPart::FreezeTopology`, `IsTopologyFrozen`,
+  `FullName`, `IsRoot`, `Has*`, `HasSubModelPart`; `Model::HasModelPart`;
+  `Cell::GridIndex`; `CellField::IndexOf/IdAt/Size/Values` and an initial value.
+- `CellField<T>` lives in `core` (it depends only on `ModelPart`).
+- `CutCellBuilder::Build` is `const`; the builder stores a copy of the grid.
+  Additions: `CutCellBuilder::Tolerance`, `CartesianGrid::XLine/YLine/SquareArea`,
+  `GridCellMap::Nx/Ny`, and `fv::closure_vector`.
+- Physics additions: `max_wave_speed`, `reflect`, `wall_pressure`, `is_admissible`,
+  `admissibility_error`, `validate_gamma`, and the `InadmissibleState` exception (so the
+  time integrator can retry only on inadmissible states). Flux functions reject
+  non-unit normals.
+- Solver additions: `CompressibleEulerSolver::ComputeResidual` (public for
+  verification), `Gamma`, an optional limiting-cell output of `EstimateDt`;
+  `FluidSolution::Field/Part`; `BoundarySettings::Has` and a constructor presetting
+  `solid_wall` to slip. `fluid_dynamics` links only `core` for now (it does not need
+  the FV builder).
+- The worked one-step regression is run on a full 3×3 mesh: only the centre cell and
+  its open neighbours carry the prescribed states, other cells are at rest so that
+  distant walls stay admissible.
+- Command line: optional `--output-dir <dir>` overrides the configured output directory
+  (used by the tests so example runs do not write into the source tree).
+- The obstacle example uses inflow velocity 0.5 instead of 1.0: with an impulsive start
+  at 1.0 the rear face of the obstacle sees `u·n = -1` and the approximate wall pressure
+  `p*` becomes negative (spec §6.1), which the solver correctly reports as an error.
+- The solid polygon may extend beyond the domain (the spec requires it strictly
+  inside); this allows ramps and steps on an outer side.
+- Extensions beyond v0.2: cell merging (`mesh.merge_threshold`, off by default), the
+  solid force columns in `diagnostics.csv`, the NACA 0012 example and
+  `tools/naca_airfoil.py`, `tools/plot_airfoil.py`, `tools/plot_examples.py`, and a
+  folder per example with its own README and figures.
+- Points in `.vtu` files are shared between cells (one per node) instead of duplicated.
+- Verification additions: `cfd::fluid::ExactRiemannSolver` (Toro's exact solver),
+  `cfd::fluid::ObliqueShock` (θ-β-M relation) and
+  the Python tools in `tools/`.
+- Interval end points on grid edges are inserted into the cell polygons as collinear
+  vertices, so every face's nodes are vertices of the polygons of its cells.

@@ -1,0 +1,46 @@
+# Verification
+
+[Back to the README](../README.md)
+
+`ctest` runs 26 tests: unit tests per module, the three examples through the CLI,
+checks of their output (`tools/check_vtu.py`) and the error paths of the CLI.
+`test_verification` prints the numbers below (Release, GCC 13.3):
+
+**Exact Riemann solver** — star pressure, velocity and densities of Toro's five test
+problems (table 4.3) to the published digits.
+
+**Sod tube embedded in the 2D grid** (n × 2 cells, slip top/bottom, t = 0.2, CFL 0.4),
+L1 density error per unit length against the exact solution:
+
+| n | L1 error | observed order |
+|---|---|---|
+| 100 | 2.617e-2 | — |
+| 200 | 1.785e-2 | 0.55 |
+| 400 | 1.169e-2 | 0.61 |
+| 800 | 7.525e-3 | 0.64 |
+
+The order approaches the ~0.5–1 expected for a first-order scheme with a shock and a
+contact discontinuity; the y velocity stays below 1e-12.
+
+**Polygonal cylinder translated by fractions of a cell** (48-gon, r = 0.153, 80 × 40
+grid, Mach 0.3 impulsive start, slip top/bottom, t = 0.3):
+
+| shift | cut cells | fluid area error | F_x on the cylinder | F_y | mass balance error |
+|---|---|---|---|---|---|
+| 0 | 52 | 1.3e-13 | 0.071208 | 6e-17 | 1.3e-13 |
+| 0.3 h | 50 | 1.3e-13 | 0.071192 | 5e-17 | 1.2e-13 |
+| 0.7 h | 50 | 1.3e-13 | 0.071211 | 8e-18 | 1.2e-13 |
+
+**Oblique shock on a 10° ramp** (Mach 2, `cfd::fluid::ObliqueShock` gives β = 39.31°,
+p₂/p₁ = 1.7066, ρ₂/ρ₁ = 1.4584, M₂ = 1.6405): the steady state on two grids, averaged
+behind the shock, must be within 5 % of theory and clearly closer on the finer grid;
+the fitted shock angle must be within 1°. See
+[examples/oblique_shock](../examples/oblique_shock/README.md) for the full-size case.
+
+**Other solver checks**: the worked one-step regression (regular and cut cell), rest
+state preserved to 1e-12 around oblique, grid-aligned and circular solids, mass and
+energy conserved to 1e-14 in a closed box, and the global flux balance.
+
+Inspect results: `python3 tools/check_vtu.py examples/obstacle/out/snapshot_000479.vtu`,
+`python3 tools/plot_vtu.py <file.vtu> pressure.png --field pressure --edges`
+(needs matplotlib), or open `run.pvd` in ParaView.

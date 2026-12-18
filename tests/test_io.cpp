@@ -135,6 +135,55 @@ void test_parse_errors() {
     CHECK(typed);
 }
 
+/// @brief Small incompressible config (lid-driven cavity).
+const std::string kCavity = R"({
+  "schema_version": 1,
+  "application": "fluid_dynamics",
+  "solver": {"type": "incompressible_navier_stokes", "density": 2.0, "viscosity": 0.05},
+  "mesh": {"nx": 8, "ny": 8, "dx": 0.125, "dy": 0.125, "origin": [0.0, 0.0]},
+  "initial": {"type": "uniform", "velocity": [0.25, 0.0]},
+  "boundaries": {"left": "no_slip_wall", "right": "no_slip_wall", "bottom": "no_slip_wall",
+                 "top": {"type": "moving_wall", "velocity": [1.5, 0.0]}},
+  "time": {"end": 1.0, "cfl": 0.5},
+  "output": {"directory": "out", "write_every": 10}
+})";
+
+void test_parse_incompressible() {
+    const auto parse = [](const std::string& text) { return io::parse_run_config(text, "/base"); };
+    const auto with = [](std::string from, std::string to) {
+        std::string s = kCavity;
+        const auto k = s.find(from);
+        if (k == std::string::npos) throw std::logic_error("test edit not found: " + from);
+        return s.replace(k, from.size(), to);
+    };
+    const io::RunConfig c = parse(kCavity);
+    CHECK(c.solver_type == io::RunConfig::SolverType::IncompressibleNavierStokes);
+    CHECK(c.incompressible.options.density == 2.0 && c.incompressible.options.viscosity == 0.05);
+    CHECK(c.incompressible.initial_velocity[0] == 0.25);
+    CHECK(c.incompressible.wall_velocities.at("top")[0] == 1.5);
+    CHECK(c.incompressible.wall_velocities.at("left")[0] == 0.0 && c.incompressible.wall_velocities.size() == 4);
+    CHECK(c.cfl == 0.5 && c.output.write_every == 10);
+    CHECK(parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "pressure_tolerance": 1e-8, "max_pressure_iterations": 50})"))
+              .incompressible.options.max_pressure_iterations == 50);
+    CHECK(parse(kValid).solver_type == io::RunConfig::SolverType::CompressibleEuler);
+
+    CHECK_THROWS_WITH("solver.density: missing required entry", parse(with(R"("density": 2.0, )", "")));
+    CHECK_THROWS_WITH("solver.viscosity: must not be negative", parse(with("0.05", "-1.0")));
+    CHECK_THROWS_WITH("solver.flux: unknown key", parse(with(R"("density": 2.0)", R"("density": 2.0, "flux": "hllc")")));
+    CHECK_THROWS_WITH("gas: only allowed with solver.type 'compressible_euler'",
+                      parse(with(R"("initial")", R"("gas": {"gamma": 1.4}, "initial")")));
+    CHECK_THROWS_WITH("boundaries.left: unknown value 'slip_wall' (expected: no_slip_wall)",
+                      parse(with(R"("left": "no_slip_wall")", R"("left": "slip_wall")")));
+    CHECK_THROWS_WITH("boundaries.top.velocity: missing required entry",
+                      parse(with(R"(, "velocity": [1.5, 0.0]})", "}")));
+    CHECK_THROWS_WITH("boundaries.top.type: unknown value 'inflow' (expected: moving_wall)",
+                      parse(with(R"("moving_wall")", R"("inflow")")));
+    CHECK_THROWS_WITH("initial.pressure: unknown key",
+                      parse(with(R"("velocity": [0.25, 0.0]})", R"("velocity": [0.25, 0.0], "pressure": 1.0})")));
+    CHECK_THROWS_WITH("boundaries.farfield: unknown key",
+                      parse(with(R"("top": {)", R"("farfield": {}, "top": {)")));
+}
+
 void test_load_resolves_relative_output() {
     const fs::path dir = fs::path(CFD_TEST_OUTPUT_DIR) / "config";
     fs::create_directories(dir);
@@ -211,6 +260,7 @@ void test_solid_force() {
 int main() {
     cfd_test::run("parse valid", test_parse_valid);
     cfd_test::run("parse errors", test_parse_errors);
+    cfd_test::run("parse incompressible", test_parse_incompressible);
     cfd_test::run("relative output", test_load_resolves_relative_output);
     cfd_test::run("writers", test_writers);
     cfd_test::run("solid force", test_solid_force);

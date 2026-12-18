@@ -13,12 +13,26 @@
 #include "cfd/fluid/compressible/solver_options.hpp"
 #include "cfd/fluid/compressible/ideal_gas.hpp"
 #include "cfd/fluid/compressible/primitive.hpp"
+#include "cfd/fluid/incompressible/incompressible_options.hpp"
 
 namespace cfd::io {
 
-/// @brief Run configuration as produced by load_run_config(). The solver type
-///        has a single choice and is not stored.
+/// @brief Run configuration as produced by load_run_config(). Sections that
+///        belong to the other solver type keep their defaults.
 struct RunConfig {
+    /// @brief Flow solver (`solver.type`).
+    enum class SolverType {
+        CompressibleEuler,          ///< `compressible_euler`: CompressibleEulerSolver.
+        IncompressibleNavierStokes  ///< `incompressible_navier_stokes`: IncompressibleSolver.
+    };
+
+    /// @brief Settings of the incompressible solver.
+    struct Incompressible {
+        fluid::incompressible::IncompressibleOptions options;  ///< Density, viscosity, tolerances.
+        Vec2 initial_velocity{0.0, 0.0};                         ///< Uniform initial velocity.
+        std::map<std::string, Vec2> wall_velocities;             ///< left/right/bottom/top wall velocity.
+    };
+
     /// @brief Background grid (`mesh` section).
     struct Mesh {
         std::size_t nx = 0;    ///< Squares in x.
@@ -50,6 +64,8 @@ struct RunConfig {
         std::size_t write_every = 1;      ///< Snapshot interval in steps (>= 1).
     };
 
+    SolverType solver_type = SolverType::CompressibleEuler;  ///< Which flow solver runs.
+    Incompressible incompressible;                          ///< Incompressible settings.
     Mesh mesh;                                                ///< Background grid.
     std::optional<Polygon> solid;                             ///< Solid polygon, if any.
     fluid::compressible::SolverOptions solver;                              ///< `solver` section (numerical choices).

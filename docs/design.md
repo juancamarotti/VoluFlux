@@ -16,10 +16,11 @@ finite_volume/include/cfd/fv/    cfd::fv — CartesianGrid, GridCellMap, CutCell
 io/include/cfd/io/               cfd::io — RunConfig, JSON loader, VTK (.vtu/.pvd) and
                                  diagnostics.csv writers
 cli/                             cfd_playground executable (run driver)
-examples/compressible/<name>/    config, README and figures of each example
+examples/{compressible,incompressible}/<name>/   config, README and figures of each example
 tools/                           check_vtu.py (sanity checks), plot_vtu.py (PNG of a field),
                                  naca_airfoil.py (profile generator), plot_airfoil.py,
-                                 plot_examples.py (figures of the example READMEs)
+                                 plot_examples.py (figures of the example READMEs),
+                                 plot_cavity.py (lid-driven cavity figures)
 fluid_dynamics/                  both flow solvers, one library (cfd::fluid_dynamics):
   compressible/include/cfd/fluid/compressible/      cfd::fluid::compressible — compressible
                                  Euler: Conserved/Primitive states, ideal-gas conversions and

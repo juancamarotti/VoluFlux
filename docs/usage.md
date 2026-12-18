@@ -44,7 +44,7 @@ Unknown keys and unknown names are rejected with the JSON path of the entry, e.g
 
 | Key | Meaning |
 |---|---|
-| `solver` | `type: compressible_euler`; `flux`: `rusanov` or `hllc`; `integrator`: `forward_euler` or `ssp_rk2`; optional `reconstruction`: `constant` (default) or `linear` (needs `ssp_rk2`); optional `wall_pressure`: `reflected` (default) or `exact`. Second order: `"reconstruction": "linear", "integrator": "ssp_rk2", "wall_pressure": "exact"` |
+| `solver` | `type`: `compressible_euler` or `incompressible_navier_stokes` (keys of the latter in "Incompressible runs" below). Compressible: `flux`: `rusanov` or `hllc`; `integrator`: `forward_euler` or `ssp_rk2`; optional `reconstruction`: `constant` (default) or `linear` (needs `ssp_rk2`); optional `wall_pressure`: `reflected` (default) or `exact`. Second order: `"reconstruction": "linear", "integrator": "ssp_rk2", "wall_pressure": "exact"` |
 | `mesh` | `nx`, `ny` (squares), `dx`, `dy`, `origin` [x, y]; optional `merge_threshold` in [0, 1) (default 0 = no cell merging, 0.5 recommended for curved solids) |
 | `geometry` | `null`, or `{"type": "polygon", "vertices": [[x, y], ...]}`: one simple polygon, either orientation, may extend beyond the domain |
 | `gas` | optional `gamma` (default 1.4) |
@@ -52,6 +52,20 @@ Unknown keys and unknown names are rejected with the JSON path of the entry, e.g
 | `boundaries` | `left`, `right`, `bottom`, `top`: `transmissive`, `slip_wall`, `farfield` or `characteristic`. Solid walls are always slip walls. `farfield` and `characteristic` sides need `boundaries.farfield` = {`rho`, `velocity`, `pressure`}, the free-stream state. Use `characteristic` for subsonic far fields (airfoils), `farfield` for supersonic inflow |
 | `time` | `end`; optional `cfl` in (0, 1] (default 0.4) |
 | `output` | `directory` (relative to the config file), `write_every` (steps) |
+
+### Incompressible runs
+
+With `"solver": {"type": "incompressible_navier_stokes", ...}` the sections `mesh`,
+`geometry`, `time` and `output` are the same; the others differ:
+
+| Key | Meaning |
+|---|---|
+| `solver` | `density` (> 0), `viscosity` (kinematic, ≥ 0); optional `pressure_tolerance` (default 1e-10, relative) and `max_pressure_iterations` (default: number of cells) |
+| `initial` | `{"type": "uniform", "velocity": [u, v]}`; it is projected to be divergence-free before the first step |
+| `boundaries` | `left`, `right`, `bottom`, `top`: `no_slip_wall`, or `{"type": "moving_wall", "velocity": [u, v]}` with a velocity along the wall (a normal component is rejected). The solid is a stationary no-slip wall |
+| `gas` | not allowed |
+
+Example: [examples/incompressible/lid_driven_cavity](../examples/incompressible/lid_driven_cavity/README.md).
 
 ## Output
 
@@ -61,10 +75,13 @@ In the output directory:
   state. Cell fields: `density`, `velocity`, `pressure`, `total_energy_density`,
   `fluid_fraction` (cell area / square area; above 1 for merged cells), `cell_id`,
   `cell_kind` (0 regular, 1 cut).
+  Incompressible runs write `velocity`, `pressure`, `divergence` (per unit area, from
+  the face velocities) and the same cell information.
 - `run.pvd`: open this in ParaView to step through the snapshots.
 - `diagnostics.csv`: `step,time,dt,min_density,min_pressure,total_mass,force_x,force_y`.
   The force is the gas pressure on the solid, `Σ_walls p* n A`, with `n` pointing into
-  the solid.
+  the solid. Incompressible runs:
+  `step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy`.
 
 ## Tools (Python, `tools/`)
 
@@ -75,6 +92,7 @@ In the output directory:
 | `plot_examples.py` | Figures of the example READMEs (run the examples first) |
 | `naca_airfoil.py` | Writes a NACA 4-digit profile into a config |
 | `plot_airfoil.py` | Fields, surface Cp and Cl/Cd history of an airfoil run |
+| `plot_cavity.py` | Flow and centre-line figures of the lid-driven cavity against Ghia et al. |
 
 The plotting scripts need matplotlib.
 

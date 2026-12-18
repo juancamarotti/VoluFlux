@@ -31,6 +31,15 @@ foreach(example uniform sod_shock_tube obstacle)
   set_tests_properties(cli_output_${example} PROPERTIES FIXTURES_REQUIRED run_${example})
 endforeach()
 
+# Incompressible solver through the command line: small lid-driven cavity with an obstacle.
+set(dir ${CMAKE_CURRENT_BINARY_DIR}/example_output/cavity_small)
+add_test(NAME cli_run_cavity_small
+         COMMAND cfd_playground run ${CMAKE_CURRENT_SOURCE_DIR}/data/cavity_small.json --output-dir ${dir})
+set_tests_properties(cli_run_cavity_small PROPERTIES FIXTURES_SETUP run_cavity_small)
+add_test(NAME cli_output_cavity_small
+         COMMAND ${CMAKE_COMMAND} -DDIR=${dir} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_run_output.cmake)
+set_tests_properties(cli_output_cavity_small PROPERTIES FIXTURES_REQUIRED run_cavity_small)
+
 # name | config | expected stderr pattern
 set(cli_failures
   "unknown_flux|data/unknown_flux.json|solver.flux: unknown value 'roe' (expected: rusanov, hllc)"
@@ -38,7 +47,9 @@ set(cli_failures
   "invalid_json|data/invalid_json.json|invalid JSON"
   "missing_entry|data/missing_entry.json|mesh.dx: missing required entry"
   "bad_geometry|data/bad_geometry.json|solid polygon: polygon edges 0 and 2 intersect"
-  "missing_file|data/does_not_exist.json|cannot open configuration file")
+  "missing_file|data/does_not_exist.json|cannot open configuration file"
+  "normal_wall_velocity|data/cavity_normal_wall.json|walls are impermeable"
+  "sharp_corner_cut_cell|data/cavity_sharp_corner.json|centroid-to-wall distance -0.00454545 is not positive")
 foreach(entry ${cli_failures})
   string(REPLACE "|" ";" parts "${entry}")
   list(GET parts 0 name)

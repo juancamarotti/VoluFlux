@@ -3,12 +3,14 @@
 /// @brief VTK XML output for ParaView.
 
 #include <filesystem>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "cfd/core/model_part.hpp"
 #include "cfd/fluid/compressible/fluid_solution.hpp"
+#include "cfd/fluid/incompressible/incompressible_solution.hpp"
 
 namespace cfd::io {
 
@@ -27,6 +29,19 @@ namespace cfd::io {
 /// @throws fluid::compressible::InadmissibleState if a state is inadmissible.
 void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const fluid::compressible::FluidSolution& solution,
                double gamma, double square_area);
+
+/// @brief Write one incompressible snapshot as a VTK XML unstructured grid:
+///        cell polygons with velocity, pressure, divergence (per unit area,
+///        from the face velocities), fluid fraction, cell ID and cell kind.
+/// @param file Output path (overwritten).
+/// @param fluid Fluid model part.
+/// @param solution Velocity and pressure on `fluid`.
+/// @param divergence Divergence per cell, in `fluid.CellIds()` order.
+/// @param square_area Area of a full grid square (for the fluid fraction).
+/// @throws std::runtime_error if the file cannot be written.
+void write_vtu(const std::filesystem::path& file, const ModelPart& fluid,
+               const fluid::incompressible::IncompressibleSolution& solution, std::span<const double> divergence,
+               double square_area);
 
 /// @brief Write a `.pvd` time collection referencing `.vtu` snapshots.
 /// @param file Output path.

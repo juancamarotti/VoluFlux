@@ -2,8 +2,10 @@
 
 [Back to the README](../README.md)
 
-Status: stages 1–2 of 3. The pressure projection and the time stepping are
-implemented and tested; the command line, example and output (stage 3) follow.
+Status: complete (stages 1–3). Run it from the command line with
+`"solver": {"type": "incompressible_navier_stokes", ...}` (keys in
+[usage.md](usage.md), "Incompressible runs"); example:
+[lid-driven cavity](../examples/incompressible/lid_driven_cavity/README.md).
 
 ## Equations
 
@@ -87,6 +89,14 @@ stationary.
   (default 0.1), and any boundary face whose centroid-to-wall distance is not
   positive. Measured cosines: about 0.72–0.77 at worst around a cylinder, with or
   without merging.
+- **Non-convex cut cells are rejected.** A sharp solid corner (a rectangle corner
+  between grid lines), or a coarse polygon whose merged cells become L-shaped, can put
+  the cell centroid behind one of its wall faces, so the centroid-to-wall distance is
+  negative. The run stops with the face and cell (e.g. a 16 × 16 cavity with a
+  rectangle, `tests/data/cavity_sharp_corner.json`). Remedies today: put sharp corners
+  on grid lines, or use a finer grid for curved solids. A wall distance that stays
+  positive for such cells (e.g. the distance to the wall segment) would remove this
+  limit.
 - Walls contribute no pressure gradient to the cell reconstruction, so the cell
   gradient in wall cells keeps only half of the wall-normal component (exact
   elsewhere for linear pressure). The face velocities, which carry the mass, are not
@@ -130,3 +140,17 @@ points of v on y = 0.5.
 
 The 16 and 32 grids run in CTest; first-order upwind convection adds numerical
 viscosity, so coarse grids underpredict the vortex strength.
+
+**Command line** (CTest): a 24 × 24 cavity with an embedded cylinder and merged cut
+cells runs end to end (`tests/data/cavity_small.json`) and writes snapshots, `run.pvd`
+and `diagnostics.csv`. A wall velocity with a normal component and a sharp corner cut
+cell are rejected with their messages.
+
+## Running and output
+
+Each run logs the mesh, the number of fluid regions and the smallest face cosine,
+the initial projection (divergence before and after, pressure iterations), the cell
+that limits the first time step, and every `write_every` steps the time, time step,
+pressure iterations and largest divergence. `diagnostics.csv` has one row per step:
+`step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy`.
+Snapshots hold `velocity`, `pressure` and `divergence` per cell.

@@ -93,27 +93,11 @@ fluid::compressible::Primitive flow_state(const json& j, const std::string& path
             positive(*member(j, path, "pressure"), join(path, "pressure"))};
 }
 
-}  // namespace
-
-RunConfig parse_run_config(const std::string& json_text, const std::filesystem::path& base_dir) {
-    json root;
-    try {
-        root = json::parse(json_text);
-    } catch (const json::parse_error& e) {
-        throw ConfigError(std::string("invalid JSON: ") + e.what());
-    }
-    require_object(root, "", {"schema_version", "application", "solver", "mesh", "geometry", "gas", "initial",
-                              "boundaries", "time", "output"});
-    RunConfig cfg;
-
-    const json& version = *member(root, "", "schema_version");
-    if (!version.is_number_integer() || version.get<long long>() != 1)
-        fail("schema_version", "unsupported schema version (expected 1)");
-    choice(*member(root, "", "application"), "application", {"fluid_dynamics"});
-
-    const json& solver = *member(root, "", "solver");
+/// @brief Sections of a `compressible_euler` run: solver options, gas, initial
+///        state and boundaries.
+void parse_compressible(const json& root, RunConfig& cfg) {
+    const json& solver = root.at("solver");
     require_object(solver, "solver", {"type", "flux", "integrator", "reconstruction", "wall_pressure"});
-    choice(*member(solver, "solver", "type"), "solver.type", {"compressible_euler"});
     fluid::compressible::SolverOptions& opt = cfg.solver;
     opt.flux = choice(*member(solver, "solver", "flux"), "solver.flux", {"rusanov", "hllc"}) == 0
                    ? fluid::compressible::FluxScheme::Rusanov
@@ -133,31 +117,6 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
     if (opt.reconstruction == fluid::compressible::Reconstruction::Linear && opt.integrator == fluid::compressible::TimeIntegrator::ForwardEuler)
         fail("solver.reconstruction", "'linear' needs integrator 'ssp_rk2' (forward Euler is unstable with it)");
 
-    const json& mesh = *member(root, "", "mesh");
-    require_object(mesh, "mesh", {"nx", "ny", "dx", "dy", "origin", "merge_threshold"});
-    cfg.mesh.nx = count(*member(mesh, "mesh", "nx"), "mesh.nx");
-    cfg.mesh.ny = count(*member(mesh, "mesh", "ny"), "mesh.ny");
-    cfg.mesh.dx = positive(*member(mesh, "mesh", "dx"), "mesh.dx");
-    cfg.mesh.dy = positive(*member(mesh, "mesh", "dy"), "mesh.dy");
-    cfg.mesh.origin = vec2(*member(mesh, "mesh", "origin"), "mesh.origin");
-    if (mesh.contains("merge_threshold")) {
-        cfg.mesh.merge_threshold = number(mesh.at("merge_threshold"), "mesh.merge_threshold");
-        if (!(cfg.mesh.merge_threshold >= 0.0 && cfg.mesh.merge_threshold < 1.0))
-            fail("mesh.merge_threshold", "must be in [0, 1)");
-    }
-
-    if (root.contains("geometry") && !root.at("geometry").is_null()) {
-        const json& g = root.at("geometry");
-        require_object(g, "geometry", {"type", "vertices"});
-        choice(*member(g, "geometry", "type"), "geometry.type", {"polygon"});
-        const json& vertices = *member(g, "geometry", "vertices");
-        if (!vertices.is_array() || vertices.size() < 3)
-            fail("geometry.vertices", "expected an array of at least three [x, y] points");
-        Polygon polygon;
-        for (std::size_t k = 0; k < vertices.size(); ++k)
-            polygon.push_back(vec2(vertices[k], "geometry.vertices[" + std::to_string(k) + "]"));
-        cfg.solid = std::move(polygon);
-    }
 
     if (root.contains("gas")) {
         const json& gas = root.at("gas");
@@ -197,6 +156,98 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
         cfg.farfield = flow_state(bc.at("farfield"), "boundaries.farfield", false);
     else if (uses_farfield)
         fail("boundaries.farfield", "missing required entry (a side uses 'farfield' or 'characteristic')");
+
+}
+
+/// @brief Sections of an `incompressible_navier_stokes` run: solver options,
+///        initial velocity and wall boundaries.
+void parse_incompressible(const json& root, RunConfig& cfg) {
+    cfg.solver_type = RunConfig::SolverType::IncompressibleNavierStokes;
+    if (root.contains("gas")) fail("gas", "only allowed with solver.type 'compressible_euler'");
+    const json& solver = root.at("solver");
+    require_object(solver, "solver", {"type", "density", "viscosity", "pressure_tolerance", "max_pressure_iterations"});
+    fluid::incompressible::IncompressibleOptions& opt = cfg.incompressible.options;
+    opt.density = positive(*member(solver, "solver", "density"), "solver.density");
+    opt.viscosity = number(*member(solver, "solver", "viscosity"), "solver.viscosity");
+    if (opt.viscosity < 0.0) fail("solver.viscosity", "must not be negative");
+    if (solver.contains("pressure_tolerance"))
+        opt.pressure_tolerance = positive(solver.at("pressure_tolerance"), "solver.pressure_tolerance");
+    if (solver.contains("max_pressure_iterations"))
+        opt.max_pressure_iterations = count(solver.at("max_pressure_iterations"), "solver.max_pressure_iterations");
+
+    const json& init = *member(root, "", "initial");
+    require_object(init, "initial", {"type", "velocity"});
+    choice(*member(init, "initial", "type"), "initial.type", {"uniform"});
+    cfg.incompressible.initial_velocity = vec2(*member(init, "initial", "velocity"), "initial.velocity");
+
+    const json& bc = *member(root, "", "boundaries");
+    require_object(bc, "boundaries", {"left", "right", "bottom", "top"});
+    for (const char* side : {"left", "right", "bottom", "top"}) {
+        const std::string path = std::string("boundaries.") + side;
+        const json& b = *member(bc, "boundaries", side);
+        Vec2 velocity{0.0, 0.0};
+        if (b.is_object()) {
+            require_object(b, path, {"type", "velocity"});
+            choice(*member(b, path, "type"), join(path, "type"), {"moving_wall"});
+            velocity = vec2(*member(b, path, "velocity"), join(path, "velocity"));
+        } else {
+            choice(b, path, {"no_slip_wall"});
+        }
+        cfg.incompressible.wall_velocities[side] = velocity;
+    }
+}
+
+}  // namespace
+
+RunConfig parse_run_config(const std::string& json_text, const std::filesystem::path& base_dir) {
+    json root;
+    try {
+        root = json::parse(json_text);
+    } catch (const json::parse_error& e) {
+        throw ConfigError(std::string("invalid JSON: ") + e.what());
+    }
+    require_object(root, "", {"schema_version", "application", "solver", "mesh", "geometry", "gas", "initial",
+                              "boundaries", "time", "output"});
+    RunConfig cfg;
+
+    const json& version = *member(root, "", "schema_version");
+    if (!version.is_number_integer() || version.get<long long>() != 1)
+        fail("schema_version", "unsupported schema version (expected 1)");
+    choice(*member(root, "", "application"), "application", {"fluid_dynamics"});
+
+    const json& solver = *member(root, "", "solver");
+    if (!solver.is_object()) fail("solver", "expected an object");
+    if (choice(*member(solver, "solver", "type"), "solver.type",
+               {"compressible_euler", "incompressible_navier_stokes"}) == 0)
+        parse_compressible(root, cfg);
+    else
+        parse_incompressible(root, cfg);
+
+    const json& mesh = *member(root, "", "mesh");
+    require_object(mesh, "mesh", {"nx", "ny", "dx", "dy", "origin", "merge_threshold"});
+    cfg.mesh.nx = count(*member(mesh, "mesh", "nx"), "mesh.nx");
+    cfg.mesh.ny = count(*member(mesh, "mesh", "ny"), "mesh.ny");
+    cfg.mesh.dx = positive(*member(mesh, "mesh", "dx"), "mesh.dx");
+    cfg.mesh.dy = positive(*member(mesh, "mesh", "dy"), "mesh.dy");
+    cfg.mesh.origin = vec2(*member(mesh, "mesh", "origin"), "mesh.origin");
+    if (mesh.contains("merge_threshold")) {
+        cfg.mesh.merge_threshold = number(mesh.at("merge_threshold"), "mesh.merge_threshold");
+        if (!(cfg.mesh.merge_threshold >= 0.0 && cfg.mesh.merge_threshold < 1.0))
+            fail("mesh.merge_threshold", "must be in [0, 1)");
+    }
+
+    if (root.contains("geometry") && !root.at("geometry").is_null()) {
+        const json& g = root.at("geometry");
+        require_object(g, "geometry", {"type", "vertices"});
+        choice(*member(g, "geometry", "type"), "geometry.type", {"polygon"});
+        const json& vertices = *member(g, "geometry", "vertices");
+        if (!vertices.is_array() || vertices.size() < 3)
+            fail("geometry.vertices", "expected an array of at least three [x, y] points");
+        Polygon polygon;
+        for (std::size_t k = 0; k < vertices.size(); ++k)
+            polygon.push_back(vec2(vertices[k], "geometry.vertices[" + std::to_string(k) + "]"));
+        cfg.solid = std::move(polygon);
+    }
 
     const json& time = *member(root, "", "time");
     require_object(time, "time", {"end", "cfl"});

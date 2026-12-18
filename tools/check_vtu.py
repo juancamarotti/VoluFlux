@@ -44,7 +44,8 @@ def main():
         flat = [x for v in vals for x in (v if isinstance(v, tuple) else (v,))]
         if not all(math.isfinite(x) for x in flat):
             errors.append(f"field {name} has non-finite values")
-    if min(fields["density"]) <= 0.0 or min(fields["pressure"]) <= 0.0:
+    compressible = "density" in fields
+    if compressible and (min(fields["density"]) <= 0.0 or min(fields["pressure"]) <= 0.0):
         errors.append("non-positive density or pressure")
     total = sum(areas)
     if args.expect_area is not None and abs(total - args.expect_area) > args.tol:
@@ -52,8 +53,10 @@ def main():
 
     cut = sum(fields["cell_kind"])
     print(f"{args.file}: {len(polygons)} cells ({cut} cut), {len(points)} points, fluid area {total:.12g}, "
-          f"min fluid fraction {min(kappa):.4g}, density [{min(fields['density']):.6g}, "
-          f"{max(fields['density']):.6g}], pressure [{min(fields['pressure']):.6g}, {max(fields['pressure']):.6g}]")
+          f"min fluid fraction {min(kappa):.4g}, " + (
+              f"density [{min(fields['density']):.6g}, {max(fields['density']):.6g}], " if compressible else
+              f"max |divergence| {max(abs(d) for d in fields['divergence']):.3g}, ") +
+          f"pressure [{min(fields['pressure']):.6g}, {max(fields['pressure']):.6g}]")
     for e in errors:
         print(f"error: {e}", file=sys.stderr)
     return 1 if errors else 0

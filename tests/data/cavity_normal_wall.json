@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "application": "fluid_dynamics",
+  "solver": {"type": "incompressible_navier_stokes", "density": 1.0, "viscosity": 0.01},
+  "mesh": {"nx": 16, "ny": 16, "dx": 0.0625, "dy": 0.0625, "origin": [0.0, 0.0]},
+  "initial": {"type": "uniform", "velocity": [0.0, 0.0]},
+  "boundaries": {
+    "left": "no_slip_wall",
+    "right": "no_slip_wall",
+    "bottom": "no_slip_wall",
+    "top": {"type": "moving_wall", "velocity": [0.0, 1.0]}
+  },
+  "time": {"end": 0.5},
+  "output": {"directory": "out", "write_every": 20}
+}

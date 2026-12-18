@@ -23,7 +23,7 @@
   viscosity) with a pressure-projection method: explicit time steps, a pressure equation
   solved by conjugate gradients, discrete mass conservation in every cell, and no-slip
   walls that can move tangentially (lid-driven cavity). Validated against Ghia et al.;
-  see [docs/incompressible.md](docs/incompressible.md). Command-line runs come next.
+  see [docs/incompressible.md](docs/incompressible.md).
 - Places a **solid of any polygonal shape** (airfoil, ramp, obstacle) in a regular
   grid. Cells cut by the solid follow its exact outline, and very small ones are
   merged with a neighbour so they do not slow the run down.
@@ -84,7 +84,7 @@ Each example folder has its config, a README explaining the physics, and figures
 
 | Example | What it shows |
 |---|---|
-| lid_driven_cavity (coming next) | Re = 100 cavity against Ghia et al.; already checked by the tests |
+| [lid_driven_cavity](examples/incompressible/lid_driven_cavity/README.md) | Re = 100 cavity: vortex and centre-line velocities against Ghia et al. |
 
 ## Documentation
 
@@ -97,7 +97,8 @@ Each example folder has its config, a README explaining the physics, and figures
 ## Limitations
 
 Compressible: inviscid only. Incompressible: walls only (no inflow or outflow yet),
-first order in time, two-point pressure gradients that lose accuracy at cut cells.
+first order in time, two-point pressure gradients that lose accuracy at cut cells,
+and sharp solid corners between grid lines are rejected.
 Both: one solid polygon, single-threaded. Details in
 [docs/design.md](docs/design.md#known-limitations).
 

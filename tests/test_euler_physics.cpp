@@ -163,6 +163,36 @@ void test_exact_wall_pressure() {
                       wall_pressure(vacuum, {1.0, 0.0}, kGamma, WallPressureModel::Exact));
 }
 
+void test_characteristic_state() {
+    const Vec2 n{0.6, 0.8};
+    const auto un = [&](const Primitive& w) { return w.u * n[0] + w.v * n[1]; };
+    const auto ut = [&](const Primitive& w) { return -w.u * n[1] + w.v * n[0]; };
+    const auto entropy = [](const Primitive& w) { return w.p / std::pow(w.rho, kGamma); };
+    const Primitive far{1.0, 0.3, 0.1, 1.0};
+    const Conserved E = to_conserved(far, kGamma);
+    check_state(characteristic_boundary_state(E, E, n, kGamma), E, 1e-13);  // consistency
+    // Supersonic inflow and outflow.
+    const Conserved fast_in = to_conserved({1.0, -3.0, -3.0, 1.0}, kGamma), fast_out = to_conserved({1.0, 3.0, 3.0, 1.0}, kGamma);
+    check_state(characteristic_boundary_state(fast_in, E, n, kGamma), E, 0.0);
+    check_state(characteristic_boundary_state(fast_out, E, n, kGamma), fast_out, 0.0);
+    // Subsonic outflow and inflow: outgoing relation with the inside impedance,
+    // incoming one with the outside impedance; entropy and tangential velocity
+    // from the upwind side.
+    for (const Primitive& inside : {Primitive{1.2, 0.4, -0.2, 1.3}, Primitive{0.9, -0.3, 0.5, 0.8}}) {
+        const Conserved I = to_conserved(inside, kGamma);
+        const Primitive b = to_primitive(characteristic_boundary_state(I, E, n, kGamma), kGamma);
+        const double Zi = inside.rho * sound_speed(inside, kGamma), Ze = far.rho * sound_speed(far, kGamma);
+        CHECK_NEAR(b.p - inside.p + Zi * (un(b) - un(inside)), 0.0, 1e-13);
+        CHECK_NEAR(b.p - far.p - Ze * (un(b) - un(far)), 0.0, 1e-13);
+        const Primitive& upwind = un(b) > 0.0 ? inside : far;
+        CHECK_NEAR(entropy(b), entropy(upwind), 1e-13);
+        CHECK_NEAR(ut(b), ut(upwind), 1e-13);
+    }
+    // A contact (same p and uₙ, other density) leaving: the boundary state is the interior one.
+    const Conserved light = to_conserved({0.5, far.u, far.v, far.p}, kGamma);
+    check_state(characteristic_boundary_state(light, E, n, kGamma), light, 1e-13);
+}
+
 void test_failures() {
     CHECK_THROWS_WITH("non-positive density", to_primitive({-1.0, 0.0, 0.0, 1.0}, kGamma));
     CHECK_THROWS_WITH("non-positive pressure", to_primitive({1.0, 2.0, 0.0, 1.0}, kGamma));  // kinetic > total
@@ -221,6 +251,7 @@ int main() {
     cfd_test::run("hllc", test_hllc);
     cfd_test::run("slip wall", test_slip_wall);
     cfd_test::run("exact wall pressure", test_exact_wall_pressure);
+    cfd_test::run("characteristic far field", test_characteristic_state);
     cfd_test::run("failures", test_failures);
     cfd_test::run("oblique shock", test_oblique_shock);
     return cfd_test::summary("test_euler_physics");

@@ -48,6 +48,25 @@ Conserved hllc_flux(const Conserved& left, const Conserved& right, const Vec2& n
 Conserved numerical_flux(FluxScheme scheme, const Conserved& left, const Conserved& right, const Vec2& n,
                          double gamma);
 
+/// @brief Boundary state of a characteristic far field.
+///
+/// With uₙ = u·n (`n` the outward unit normal of the domain) and the acoustic
+/// impedance Z = ρc, the boundary pressure and normal velocity satisfy the
+/// characteristic relation of the wave leaving the domain with the interior
+/// state, `p − p_i + Z_i (uₙ − uₙi) = 0`, and of the wave entering it with
+/// the exterior state, `p − p_e − Z_e (uₙ − uₙe) = 0`. Entropy p/ρ^γ and
+/// tangential velocity come from `interior` at outflow (uₙ > 0) and from
+/// `exterior` at inflow. Unlike the Riemann invariants uₙ ± 2c/(γ−1), these
+/// relations stay valid when interior and exterior entropy differ (a contact
+/// or wake leaving the domain is not reflected); for small isentropic
+/// disturbances both agree. Supersonic inflow returns `exterior`, supersonic
+/// outflow `interior` (decided by the interior normal Mach number).
+/// @throws InadmissibleState if a state is inadmissible or the boundary
+///         pressure is not positive.
+/// @throws std::invalid_argument if `n` is not a unit vector.
+Conserved characteristic_boundary_state(const Conserved& interior, const Conserved& exterior, const Vec2& n,
+                                        double gamma);
+
 /// @brief Mirror state across a wall: same density, energy and pressure, with
 ///        the normal velocity reversed, `u_R = u - 2 (u · n) n`.
 Conserved reflect(const Conserved& U, const Vec2& n);

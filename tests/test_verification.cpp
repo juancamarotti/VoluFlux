@@ -223,6 +223,82 @@ void test_wall_reflection() {
     }
 }
 
+/// @brief Tube of n x 2 cells, slip walls on bottom and top.
+struct Tube {
+    Model model;
+    ModelPart* fluid = nullptr;
+    explicit Tube(std::size_t n) {
+        const double h = 1.0 / static_cast<double>(n);
+        fluid = &model.CreateModelPart("Fluid");
+        fv::CutCellBuilder(fv::CartesianGrid{n, 2, h, h, {0.0, 0.0}}).Build(*fluid, std::nullopt);
+    }
+};
+
+/// @brief Largest |p - p_ref| after running `s` to `end`.
+double run_and_deviation(CompressibleEulerSolver& solver, FluidSolution& s, double end, double p_ref) {
+    while (end - s.Time() > 1e-12) solver.Advance(s, std::min(end - s.Time(), solver.EstimateDt(s, 0.4)));
+    double dev = 0.0;
+    for (CellId id : s.Part().CellIds()) dev = std::max(dev, std::fabs(to_primitive(s.State(id), kGamma).p - p_ref));
+    return dev;
+}
+
+void test_characteristic_boundary() {
+    const std::vector<std::pair<const char*, BoundaryType>> types{{"transmissive", BoundaryType::Transmissive},
+                                                                  {"farfield", BoundaryType::Farfield},
+                                                                  {"characteristic", BoundaryType::Characteristic}};
+    // 1. Gas of lower density (a contact, same p and u) flows out at u = 0.5.
+    //    Exactly, the pressure stays 1; any change is reflected from the outlet.
+    double transmissive_drho = 0.0;
+    std::printf("Contact leaving through the outlet at t = 1.2 (exact: p = 1, density advected):\n");
+    for (const auto& [name, type] : types) {
+        Tube t(100);
+        BoundarySettings bc;
+        bc.Set("left", BoundaryType::Characteristic);  // inflow of the far-field gas
+        bc.Set("right", type);
+        bc.Set("bottom", BoundaryType::SlipWall);
+        bc.Set("top", BoundaryType::SlipWall);
+        bc.SetFarfieldState({1.4, 0.5, 0.0, 1.0});
+        FluidSolution s(*t.fluid);
+        for (CellId id : t.fluid->CellIds()) {
+            const double x = t.fluid->GetCell(id).Centroid()[0];
+            s.State(id) = to_conserved({1.05 + 0.35 * std::tanh((0.5 - x) / 0.05), 0.5, 0.0, 1.0}, kGamma);
+        }
+        CompressibleEulerSolver solver(*t.fluid, kGamma, bc, kSecondOrder);
+        const double dp = run_and_deviation(solver, s, 1.2, 1.0);
+        double drho = 0.0;  // largest density error against the advected profile
+        for (CellId id : t.fluid->CellIds()) {
+            const double x = t.fluid->GetCell(id).Centroid()[0] - 0.5 * 1.2;
+            drho = std::max(drho, std::fabs(to_primitive(s.State(id), kGamma).rho -
+                                            (1.05 + 0.35 * std::tanh((0.5 - x) / 0.05))));
+        }
+        std::printf("  %-14s max |p - 1| = %.3e  max density error = %.3e\n", name, dp, drho);
+        // Transmissive is exact here (all waves leave, the state is copied);
+        // characteristic must match it, the fixed far field pulls the outflow.
+        if (type == BoundaryType::Transmissive) transmissive_drho = drho;
+        if (type == BoundaryType::Farfield) CHECK(drho > 1.1 * transmissive_drho);
+        if (type == BoundaryType::Characteristic) CHECK(dp < 1e-12 && drho < 1.0001 * transmissive_drho);
+    }
+    // 2. Subsonic flow (u = 0.5) starting at the wrong pressure (1.2) with the same
+    //    far field on both ends must relax to the far-field pressure 1.
+    std::printf("Subsonic tube relaxing to the far field, largest |p - 1| at t = 6:\n");
+    for (const auto& [name, type] : types) {
+        Tube t(100);
+        BoundarySettings bc;
+        bc.Set("left", type);
+        bc.Set("right", type);
+        bc.Set("bottom", BoundaryType::SlipWall);
+        bc.Set("top", BoundaryType::SlipWall);
+        bc.SetFarfieldState({1.4, 0.5, 0.0, 1.0});
+        FluidSolution s(*t.fluid);
+        for (CellId id : t.fluid->CellIds()) s.State(id) = to_conserved({1.4, 0.5, 0.0, 1.2}, kGamma);
+        CompressibleEulerSolver solver(*t.fluid, kGamma, bc, kSecondOrder);
+        const double left = run_and_deviation(solver, s, 6.0, 1.0);
+        std::printf("  %-14s %.3e\n", name, left);
+        if (type == BoundaryType::Transmissive) CHECK(left > 0.19);  // nothing pulls it back
+        if (type == BoundaryType::Characteristic) CHECK(left < 1e-10);
+    }
+}
+
 /// @brief x force on the solid, Σ_walls p* n_x A, after running to t_end.
 struct CylinderResult {
     double fluid_area, expected_area, force_x, force_y, mass_change, boundary_mass;
@@ -487,6 +563,7 @@ int main() {
     cfd_test::run("Sod convergence", test_sod_convergence);
     cfd_test::run("smooth advection order", test_smooth_order);
     cfd_test::run("wall reflection", test_wall_reflection);
+    cfd_test::run("characteristic boundary", test_characteristic_boundary);
     cfd_test::run("cylinder translation", test_cylinder_translation);
     cfd_test::run("oblique shock on a ramp", test_oblique_shock_ramp);
     cfd_test::run("bow shock on a cylinder", test_cylinder_bow_shock);

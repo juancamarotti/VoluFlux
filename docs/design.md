@@ -76,8 +76,18 @@ them together.
 - Residual `R_i = Σ A_f F_f` with each internal face evaluated once (owner `+=`,
   neighbour `-=`); transmissive faces use the physical flux of the interior state,
   slip walls (outer `slip_wall` and every `solid_wall` face) the wall flux `(0, p* n, 0)`,
-  and far-field faces the numerical flux between the interior and the fixed far-field
-  state (whose wave speed also enters the time step).
+  far-field faces the numerical flux between the interior and the fixed far-field
+  state, and characteristic faces the physical flux of the characteristic boundary
+  state (the far-field wave speed enters the time step for both).
+- `characteristic` boundary state: the outgoing wave keeps its interior relation
+  `p − p_i + Z_i (uₙ − uₙi) = 0`, the incoming one takes the far field,
+  `p − p_e − Z_e (uₙ − uₙe) = 0`, with impedances `Z = ρc`; entropy and tangential
+  velocity come from the upwind side; supersonic inflow/outflow take the far-field /
+  interior state. The textbook Riemann invariants uₙ ± 2c/(γ−1) were tried first
+  and rejected: they assume equal entropy inside and outside, and turned a
+  low-density gas leaving the domain into a spurious expansion (pressure error 0.47).
+  The fixed `farfield` condition imposes all variables through a dissipative flux,
+  which also pulls outflowing gas towards the free stream.
 - Numerical flux on internal and far-field faces (`solver.flux`):
   - `rusanov`: one dissipation speed for all waves; robust, very diffusive.
   - `hllc` (Toro, Einfeldt wave speeds from Roe averages): restores the contact and
@@ -120,9 +130,11 @@ them together.
 
 - Physics: inviscid. First order by default; the second-order option is limited
   (Barth–Jespersen), so it drops to first order at shocks and smooth extrema, and costs
-  about 3× more per step. Outer sides are `transmissive` (may reflect waves),
-  `slip_wall` or `farfield` (a fixed exterior state through the numerical flux; exact
-  for supersonic inflow, but not a characteristic non-reflecting condition).
+  about 3× more per step. Outer sides are `transmissive` (holds no free stream; may
+  reflect oblique waves), `slip_wall`, `farfield` (a fixed exterior state through the
+  numerical flux; exact for supersonic inflow) or `characteristic` (linearized
+  characteristics: exactly non-reflecting only for waves normal to the boundary, and
+  no far-field vortex correction for lifting bodies).
 - The default (`reflected`) slip-wall pressure becomes negative for flow leaving a
   wall faster than about `c/γ` and the run stops (impulsive starts above roughly Mach
   0.7 past blunt bodies, and second-order runs with strong expansions behind bodies).
@@ -172,6 +184,8 @@ The code follows the *CFD Playground implementation specification v0.2*, stages 
 - `solver.integrator: ssp_rk2`, `solver.reconstruction` and `solver.wall_pressure`
   (second order in space and time, exact wall pressure); the spec's scheme stays the
   default. `CompressibleEulerSolver` takes these choices as one `SolverOptions`.
+- A fourth boundary type, `characteristic` (far field by linearized
+  characteristics), sharing `boundaries.farfield` with `farfield`.
 - A third boundary type, `farfield` (fixed exterior state, numerical flux), configured
   with `boundaries.farfield`; used for supersonic inflow in the bow-shock example.
 - The solid polygon may extend beyond the domain (the spec requires it strictly

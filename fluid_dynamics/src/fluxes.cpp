@@ -95,6 +95,24 @@ Conserved numerical_flux(FluxScheme scheme, const Conserved& left, const Conserv
     return scheme == FluxScheme::Hllc ? hllc_flux(left, right, n, gamma) : rusanov_flux(left, right, n, gamma);
 }
 
+Conserved characteristic_boundary_state(const Conserved& interior, const Conserved& exterior, const Vec2& n,
+                                        double gamma) {
+    require_unit(n);
+    const Primitive Wi = to_primitive(interior, gamma), We = to_primitive(exterior, gamma);
+    const double uni = Wi.u * n[0] + Wi.v * n[1], une = We.u * n[0] + We.v * n[1];
+    const double ci = sound_speed(Wi, gamma), ce = sound_speed(We, gamma);
+    if (uni <= -ci) return exterior;  // supersonic inflow
+    if (uni >= ci) return interior;   // supersonic outflow
+    const double Zi = Wi.rho * ci, Ze = We.rho * ce;  // acoustic impedances
+    const double un = (Wi.p - We.p + Zi * uni + Ze * une) / (Zi + Ze);
+    const double p = We.p + Ze * (un - une);
+    if (!(p > 0.0) || !std::isfinite(p)) throw InadmissibleState("characteristic boundary: non-positive pressure");
+    const Primitive& src = un > 0.0 ? Wi : We;  // entropy and tangential velocity
+    const double rho = src.rho * std::pow(p / src.p, 1.0 / gamma);
+    const double uns = src.u * n[0] + src.v * n[1];
+    return to_conserved({rho, src.u + (un - uns) * n[0], src.v + (un - uns) * n[1], p}, gamma);
+}
+
 Conserved reflect(const Conserved& U, const Vec2& n) {
     const double mn = U[1] * n[0] + U[2] * n[1];  // ρ uₙ
     return {U[0], U[1] - 2.0 * mn * n[0], U[2] - 2.0 * mn * n[1], U[3]};

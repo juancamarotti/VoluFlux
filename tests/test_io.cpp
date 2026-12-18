@@ -68,6 +68,14 @@ void test_parse_valid() {
         "/base");
     CHECK(ff.boundaries.at("left") == fluid::BoundaryType::Farfield);
     CHECK(ff.farfield && ff.farfield->u == 3.0 && ff.farfield->rho == 1.4);
+    CHECK(io::parse_run_config(edited(R"("left": "transmissive")",
+                                      R"("left": "characteristic", "farfield": {"rho": 1.4, "velocity": [0.5, 0.0],
+                                         "pressure": 1.0})"),
+                               "/base")
+              .boundaries.at("left") == fluid::BoundaryType::Characteristic);
+    CHECK_THROWS_WITH("boundaries.farfield: missing required entry (a side uses 'farfield' or 'characteristic')",
+                      io::parse_run_config(edited(R"("left": "transmissive")", R"("left": "characteristic")"),
+                                           "/base"));
     CHECK(io::parse_run_config(edited(R"("nx": 40)", R"("nx": 40, "merge_threshold": 0.5)"), "/base")
               .mesh.merge_threshold == 0.5);
     CHECK(c.solid && c.solid->size() == 4 && (*c.solid)[1][0] == 0.56);
@@ -96,7 +104,7 @@ void test_parse_errors() {
                       parse(edited(R"("rusanov")", R"("roe")")));
     CHECK_THROWS_WITH("solver.type: unknown value", parse(edited(R"("compressible_euler")", R"("incompressible")")));
     CHECK_THROWS_WITH("solver.integrator: unknown value", parse(edited(R"("forward_euler")", R"("rk4")")));
-    CHECK_THROWS_WITH("boundaries.right: unknown value 'outflow' (expected: transmissive, slip_wall, farfield)",
+    CHECK_THROWS_WITH("boundaries.right: unknown value 'outflow' (expected: transmissive, slip_wall, farfield, characteristic)",
                       parse(edited(R"("right": "slip_wall")", R"("right": "outflow")")));
     CHECK_THROWS_WITH("initial.type: unknown value", parse(edited(R"("riemann_x")", R"("vortex")")));
     CHECK_THROWS_WITH("schema_version", parse(edited(R"("schema_version": 1)", R"("schema_version": 2)")));

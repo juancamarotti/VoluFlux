@@ -49,7 +49,7 @@ Unknown keys and unknown names are rejected with the JSON path of the entry, e.g
 | `geometry` | `null`, or `{"type": "polygon", "vertices": [[x, y], ...]}`: one simple polygon, either orientation, may extend beyond the domain |
 | `gas` | optional `gamma` (default 1.4) |
 | `initial` | `uniform` (`rho`, `velocity`, `pressure`) or `riemann_x` (`x_split`, `left`, `right`), evaluated at each cell's fluid centroid |
-| `boundaries` | `left`, `right`, `bottom`, `top`: `transmissive`, `slip_wall` or `farfield`. Solid walls are always slip walls. `farfield` sides need `boundaries.farfield` = {`rho`, `velocity`, `pressure`}, the fixed exterior state |
+| `boundaries` | `left`, `right`, `bottom`, `top`: `transmissive`, `slip_wall`, `farfield` or `characteristic`. Solid walls are always slip walls. `farfield` and `characteristic` sides need `boundaries.farfield` = {`rho`, `velocity`, `pressure`}, the free-stream state. Use `characteristic` for subsonic far fields (airfoils), `farfield` for supersonic inflow |
 | `time` | `end`; optional `cfl` in (0, 1] (default 0.4) |
 | `output` | `directory` (relative to the config file), `write_every` (steps) |
 

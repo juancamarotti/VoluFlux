@@ -2,15 +2,15 @@
 #include <numbers>
 #include <vector>
 
-#include "cfd/fluid/exact_riemann_solver.hpp"
-#include "cfd/fluid/fluxes.hpp"
-#include "cfd/fluid/ideal_gas.hpp"
-#include "cfd/fluid/inadmissible_state.hpp"
-#include "cfd/fluid/oblique_shock.hpp"
+#include "cfd/fluid/compressible/exact_riemann_solver.hpp"
+#include "cfd/fluid/compressible/fluxes.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
+#include "cfd/fluid/compressible/inadmissible_state.hpp"
+#include "cfd/fluid/compressible/oblique_shock.hpp"
 #include "test_support.hpp"
 
 using namespace cfd;
-using namespace cfd::fluid;
+using namespace cfd::fluid::compressible;
 
 namespace {
 

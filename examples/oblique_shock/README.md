@@ -22,7 +22,7 @@ For M₁ = 2, θ = 10°, γ = 1.4 (weak shock):
 | Mach number behind the shock M₂ | 1.6405 |
 | Flow direction behind the shock | 10° (parallel to the ramp) |
 
-`cfd::fluid::ObliqueShock` computes these values (unit-tested against the NACA 1135
+`cfd::fluid::compressible::ObliqueShock` computes these values (unit-tested against the NACA 1135
 tables); `tools/plot_examples.py` has the same relations in Python.
 
 ## Setup

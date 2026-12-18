@@ -6,10 +6,10 @@
 #include <optional>
 #include <string>
 
-#include "cfd/fluid/boundary_type.hpp"
-#include "cfd/fluid/primitive.hpp"
+#include "cfd/fluid/compressible/boundary_type.hpp"
+#include "cfd/fluid/compressible/primitive.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief Boundary type per condition tag (e.g. `left`, `top`).
 ///
@@ -48,4 +48,4 @@ private:
     std::optional<Primitive> farfield_;          ///< Exterior state of Farfield boundaries.
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

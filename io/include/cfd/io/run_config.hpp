@@ -9,10 +9,10 @@
 #include <string>
 
 #include "cfd/core/types.hpp"
-#include "cfd/fluid/boundary_type.hpp"
-#include "cfd/fluid/solver_options.hpp"
-#include "cfd/fluid/ideal_gas.hpp"
-#include "cfd/fluid/primitive.hpp"
+#include "cfd/fluid/compressible/boundary_type.hpp"
+#include "cfd/fluid/compressible/solver_options.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
+#include "cfd/fluid/compressible/primitive.hpp"
 
 namespace cfd::io {
 
@@ -38,10 +38,10 @@ struct RunConfig {
     /// @brief Initial condition (`initial` section).
     struct Initial {
         InitialType type = InitialType::Uniform;  ///< Kind of initial condition.
-        fluid::Primitive state{};                 ///< Uniform state.
+        fluid::compressible::Primitive state{};                 ///< Uniform state.
         double x_split = 0.0;                     ///< Riemann split position.
-        fluid::Primitive left{};                  ///< Riemann state for x < x_split.
-        fluid::Primitive right{};                 ///< Riemann state for x >= x_split.
+        fluid::compressible::Primitive left{};                  ///< Riemann state for x < x_split.
+        fluid::compressible::Primitive right{};                 ///< Riemann state for x >= x_split.
     };
 
     /// @brief Output settings (`output` section).
@@ -52,11 +52,11 @@ struct RunConfig {
 
     Mesh mesh;                                                ///< Background grid.
     std::optional<Polygon> solid;                             ///< Solid polygon, if any.
-    fluid::SolverOptions solver;                              ///< `solver` section (numerical choices).
-    double gamma = fluid::kDefaultGamma;                      ///< Ratio of specific heats.
+    fluid::compressible::SolverOptions solver;                              ///< `solver` section (numerical choices).
+    double gamma = fluid::compressible::kDefaultGamma;                      ///< Ratio of specific heats.
     Initial initial;                                          ///< Initial condition.
-    std::map<std::string, fluid::BoundaryType> boundaries;    ///< left/right/bottom/top.
-    std::optional<fluid::Primitive> farfield;                 ///< State of `farfield` sides.
+    std::map<std::string, fluid::compressible::BoundaryType> boundaries;    ///< left/right/bottom/top.
+    std::optional<fluid::compressible::Primitive> farfield;                 ///< State of `farfield` sides.
     double end_time = 0.0;                                    ///< Final time (> 0).
     double cfl = 0.4;                                         ///< Courant number in (0, 1].
     Output output;                                            ///< Output settings.

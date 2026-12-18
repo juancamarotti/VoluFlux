@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief Thrown when a state is non-finite or has non-positive density or
 ///        pressure, or when a boundary flux becomes nonphysical.
@@ -18,4 +18,4 @@ public:
     explicit InadmissibleState(const std::string& what) : std::domain_error(what) {}
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

@@ -4,7 +4,7 @@
 
 #include <cstddef>
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief Result of CompressibleEulerSolver::Advance.
 struct StepResult {
@@ -12,4 +12,4 @@ struct StepResult {
     std::size_t retries;  ///< Number of halvings needed for an admissible state.
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

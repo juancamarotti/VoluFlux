@@ -2,10 +2,10 @@
 /// @file
 /// @brief Numerical choices of CompressibleEulerSolver.
 
-#include "cfd/fluid/flux_scheme.hpp"
-#include "cfd/fluid/wall_pressure_model.hpp"
+#include "cfd/fluid/compressible/flux_scheme.hpp"
+#include "cfd/fluid/compressible/wall_pressure_model.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief State used on each side of a face.
 enum class Reconstruction {
@@ -29,4 +29,4 @@ struct SolverOptions {
     TimeIntegrator integrator = TimeIntegrator::ForwardEuler;       ///< Time stepping.
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

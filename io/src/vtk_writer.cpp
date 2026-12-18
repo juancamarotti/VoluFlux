@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <unordered_map>
 
-#include "cfd/fluid/ideal_gas.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
 
 namespace cfd::io {
 namespace {
@@ -25,7 +25,7 @@ void check(const std::ofstream& out, const std::filesystem::path& file) {
 
 }  // namespace
 
-void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const fluid::FluidSolution& solution,
+void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const fluid::compressible::FluidSolution& solution,
                double gamma, double square_area) {
     const auto& node_ids = fluid.NodeIds();
     const auto& cell_ids = fluid.CellIds();
@@ -33,9 +33,9 @@ void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const 
     point_index.reserve(node_ids.size());
     for (std::size_t k = 0; k < node_ids.size(); ++k) point_index.emplace(node_ids[k], k);
 
-    std::vector<fluid::Primitive> W;
+    std::vector<fluid::compressible::Primitive> W;
     W.reserve(cell_ids.size());
-    for (CellId id : cell_ids) W.push_back(fluid::to_primitive(solution.State(id), gamma));
+    for (CellId id : cell_ids) W.push_back(fluid::compressible::to_primitive(solution.State(id), gamma));
 
     std::ofstream out = open_output(file);
     out << "<?xml version=\"1.0\"?>\n"
@@ -68,7 +68,7 @@ void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const 
     };
     scalar("density", [&](std::size_t k) { return W[k].rho; });
     out << "<DataArray type=\"Float64\" Name=\"velocity\" NumberOfComponents=\"3\" format=\"ascii\">\n";
-    for (const fluid::Primitive& w : W) out << w.u << ' ' << w.v << " 0\n";
+    for (const fluid::compressible::Primitive& w : W) out << w.u << ' ' << w.v << " 0\n";
     out << "</DataArray>\n";
     scalar("pressure", [&](std::size_t k) { return W[k].p; });
     scalar("total_energy_density", [&](std::size_t k) { return solution.State(cell_ids[k])[3]; });

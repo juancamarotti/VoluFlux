@@ -10,13 +10,13 @@
 
 #include "cfd/core/cell_field.hpp"
 #include "cfd/core/model_part.hpp"
-#include "cfd/fluid/boundary_settings.hpp"
-#include "cfd/fluid/conserved.hpp"
-#include "cfd/fluid/fluid_solution.hpp"
-#include "cfd/fluid/solver_options.hpp"
-#include "cfd/fluid/step_result.hpp"
+#include "cfd/fluid/compressible/boundary_settings.hpp"
+#include "cfd/fluid/compressible/conserved.hpp"
+#include "cfd/fluid/compressible/fluid_solution.hpp"
+#include "cfd/fluid/compressible/solver_options.hpp"
+#include "cfd/fluid/compressible/step_result.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief Cell-centred finite-volume solver for the Euler equations with the
 ///        numerical choices of SolverOptions: Rusanov or HLLC flux, constant or
@@ -129,4 +129,4 @@ private:
     mutable std::vector<std::array<Vec2, 4>> grad_;    ///< Limited gradients per cell.
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

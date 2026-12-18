@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "cfd/core/model_part.hpp"
-#include "cfd/fluid/fluid_solution.hpp"
+#include "cfd/fluid/compressible/fluid_solution.hpp"
 
 namespace cfd::io {
 
@@ -24,8 +24,8 @@ namespace cfd::io {
 /// @param gamma Ratio of specific heats.
 /// @param square_area Background square area `dx · dy`, for κ.
 /// @throws std::runtime_error if the file cannot be written.
-/// @throws fluid::InadmissibleState if a state is inadmissible.
-void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const fluid::FluidSolution& solution,
+/// @throws fluid::compressible::InadmissibleState if a state is inadmissible.
+void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const fluid::compressible::FluidSolution& solution,
                double gamma, double square_area);
 
 /// @brief Write a `.pvd` time collection referencing `.vtu` snapshots.

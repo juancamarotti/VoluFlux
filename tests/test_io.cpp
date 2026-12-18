@@ -4,7 +4,7 @@
 #include <string>
 
 #include "cfd/core/model.hpp"
-#include "cfd/fluid/ideal_gas.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
 #include "cfd/io/config_error.hpp"
 #include "cfd/io/config_loader.hpp"
@@ -60,19 +60,19 @@ void test_parse_valid() {
     CHECK(c.mesh.nx == 40 && c.mesh.ny == 20 && c.mesh.dx == 0.025);
     CHECK(c.mesh.merge_threshold == 0.0);  // default: no merging
     CHECK(!c.farfield);
-    CHECK(c.solver.flux == fluid::FluxScheme::Rusanov);
-    CHECK(io::parse_run_config(edited(R"("rusanov")", R"("hllc")"), "/base").solver.flux == fluid::FluxScheme::Hllc);
+    CHECK(c.solver.flux == fluid::compressible::FluxScheme::Rusanov);
+    CHECK(io::parse_run_config(edited(R"("rusanov")", R"("hllc")"), "/base").solver.flux == fluid::compressible::FluxScheme::Hllc);
     const io::RunConfig ff = io::parse_run_config(
         edited(R"("left": "transmissive")",
                R"("left": "farfield", "farfield": {"rho": 1.4, "velocity": [3.0, 0.0], "pressure": 1.0})"),
         "/base");
-    CHECK(ff.boundaries.at("left") == fluid::BoundaryType::Farfield);
+    CHECK(ff.boundaries.at("left") == fluid::compressible::BoundaryType::Farfield);
     CHECK(ff.farfield && ff.farfield->u == 3.0 && ff.farfield->rho == 1.4);
     CHECK(io::parse_run_config(edited(R"("left": "transmissive")",
                                       R"("left": "characteristic", "farfield": {"rho": 1.4, "velocity": [0.5, 0.0],
                                          "pressure": 1.0})"),
                                "/base")
-              .boundaries.at("left") == fluid::BoundaryType::Characteristic);
+              .boundaries.at("left") == fluid::compressible::BoundaryType::Characteristic);
     CHECK_THROWS_WITH("boundaries.farfield: missing required entry (a side uses 'farfield' or 'characteristic')",
                       io::parse_run_config(edited(R"("left": "transmissive")", R"("left": "characteristic")"),
                                            "/base"));
@@ -81,8 +81,8 @@ void test_parse_valid() {
     CHECK(c.solid && c.solid->size() == 4 && (*c.solid)[1][0] == 0.56);
     CHECK(c.initial.type == io::RunConfig::InitialType::RiemannX && c.initial.x_split == 0.5);
     CHECK(c.initial.right.rho == 0.125 && c.initial.right.u == 0.5 && c.initial.right.v == -0.1);
-    CHECK(c.boundaries.at("right") == fluid::BoundaryType::SlipWall);
-    CHECK(c.boundaries.at("left") == fluid::BoundaryType::Transmissive);
+    CHECK(c.boundaries.at("right") == fluid::compressible::BoundaryType::SlipWall);
+    CHECK(c.boundaries.at("left") == fluid::compressible::BoundaryType::Transmissive);
     CHECK(c.end_time == 0.1 && c.cfl == 0.4 && c.output.write_every == 10);
     CHECK(c.output.directory == fs::path("/base/dir/out/run"));
     // Absolute output paths are kept; geometry null and default gamma.
@@ -95,7 +95,7 @@ void test_parse_valid() {
         "/base");
     CHECK(!e.solid);
     const io::RunConfig f = io::parse_run_config(edited(R"("gas": {"gamma": 1.4},)", ""), "/base");
-    CHECK(f.gamma == fluid::kDefaultGamma);
+    CHECK(f.gamma == fluid::compressible::kDefaultGamma);
 }
 
 void test_parse_errors() {
@@ -147,9 +147,9 @@ void test_writers() {
     Model model;
     ModelPart& fluid = model.CreateModelPart("Fluid");
     cfd_test::build_two_cell_mesh(fluid);
-    fluid::FluidSolution s(fluid);
-    s.State(101) = fluid::to_conserved({1.0, 0.5, -0.25, 1.0}, 1.4);
-    s.State(205) = fluid::to_conserved({0.5, 0.0, 0.0, 0.2}, 1.4);
+    fluid::compressible::FluidSolution s(fluid);
+    s.State(101) = fluid::compressible::to_conserved({1.0, 0.5, -0.25, 1.0}, 1.4);
+    s.State(205) = fluid::compressible::to_conserved({0.5, 0.0, 0.0, 0.2}, 1.4);
 
     const io::Diagnostics d = io::compute_diagnostics(fluid, s, 1.4);
     CHECK_NEAR(d.min_density, 0.5, 1e-15);
@@ -198,10 +198,10 @@ void test_solid_force() {
     ModelPart& fluid = model.CreateModelPart("Fluid");
     const fv::CartesianGrid g{10, 10, 0.1, 0.1, {0.0, 0.0}};
     fv::CutCellBuilder(g).Build(fluid, Polygon{{0.3, 0.3}, {0.7, 0.3}, {0.7, 0.6}, {0.3, 0.6}});
-    fluid::FluidSolution s(fluid);
+    fluid::compressible::FluidSolution s(fluid);
     for (CellId id : fluid.CellIds()) {
         const double p = fluid.GetCell(id).Centroid()[0] < 0.5 ? 2.0 : 1.0;
-        s.State(id) = fluid::to_conserved({1.0, 0.0, 0.0, p}, 1.4);
+        s.State(id) = fluid::compressible::to_conserved({1.0, 0.0, 0.0, p}, 1.4);
     }
     const io::Diagnostics d = io::compute_diagnostics(fluid, s, 1.4);
     CHECK_NEAR(d.force_x, 0.3, 1e-14);

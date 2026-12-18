@@ -83,7 +83,7 @@ Vec2 vec2(const json& j, const std::string& path) {
 }
 
 /// @brief Flow state object `{rho, velocity, pressure}`.
-fluid::Primitive flow_state(const json& j, const std::string& path, bool allow_type) {
+fluid::compressible::Primitive flow_state(const json& j, const std::string& path, bool allow_type) {
     if (allow_type)
         require_object(j, path, {"type", "rho", "velocity", "pressure"});
     else
@@ -114,23 +114,23 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
     const json& solver = *member(root, "", "solver");
     require_object(solver, "solver", {"type", "flux", "integrator", "reconstruction", "wall_pressure"});
     choice(*member(solver, "solver", "type"), "solver.type", {"compressible_euler"});
-    fluid::SolverOptions& opt = cfg.solver;
+    fluid::compressible::SolverOptions& opt = cfg.solver;
     opt.flux = choice(*member(solver, "solver", "flux"), "solver.flux", {"rusanov", "hllc"}) == 0
-                   ? fluid::FluxScheme::Rusanov
-                   : fluid::FluxScheme::Hllc;
+                   ? fluid::compressible::FluxScheme::Rusanov
+                   : fluid::compressible::FluxScheme::Hllc;
     opt.integrator = choice(*member(solver, "solver", "integrator"), "solver.integrator",
                             {"forward_euler", "ssp_rk2"}) == 0
-                         ? fluid::TimeIntegrator::ForwardEuler
-                         : fluid::TimeIntegrator::SspRk2;
+                         ? fluid::compressible::TimeIntegrator::ForwardEuler
+                         : fluid::compressible::TimeIntegrator::SspRk2;
     if (solver.contains("reconstruction"))
         opt.reconstruction = choice(solver.at("reconstruction"), "solver.reconstruction", {"constant", "linear"}) == 0
-                                 ? fluid::Reconstruction::Constant
-                                 : fluid::Reconstruction::Linear;
+                                 ? fluid::compressible::Reconstruction::Constant
+                                 : fluid::compressible::Reconstruction::Linear;
     if (solver.contains("wall_pressure"))
         opt.wall_pressure = choice(solver.at("wall_pressure"), "solver.wall_pressure", {"reflected", "exact"}) == 0
-                                ? fluid::WallPressureModel::Reflected
-                                : fluid::WallPressureModel::Exact;
-    if (opt.reconstruction == fluid::Reconstruction::Linear && opt.integrator == fluid::TimeIntegrator::ForwardEuler)
+                                ? fluid::compressible::WallPressureModel::Reflected
+                                : fluid::compressible::WallPressureModel::Exact;
+    if (opt.reconstruction == fluid::compressible::Reconstruction::Linear && opt.integrator == fluid::compressible::TimeIntegrator::ForwardEuler)
         fail("solver.reconstruction", "'linear' needs integrator 'ssp_rk2' (forward Euler is unstable with it)");
 
     const json& mesh = *member(root, "", "mesh");
@@ -186,12 +186,12 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
     bool uses_farfield = false;
     for (const char* side : {"left", "right", "bottom", "top"}) {
         const std::string path = std::string("boundaries.") + side;
-        constexpr fluid::BoundaryType types[] = {fluid::BoundaryType::Transmissive, fluid::BoundaryType::SlipWall,
-                                                 fluid::BoundaryType::Farfield, fluid::BoundaryType::Characteristic};
+        constexpr fluid::compressible::BoundaryType types[] = {fluid::compressible::BoundaryType::Transmissive, fluid::compressible::BoundaryType::SlipWall,
+                                                 fluid::compressible::BoundaryType::Farfield, fluid::compressible::BoundaryType::Characteristic};
         cfg.boundaries[side] = types[choice(*member(bc, "boundaries", side), path,
                                             {"transmissive", "slip_wall", "farfield", "characteristic"})];
-        uses_farfield = uses_farfield || cfg.boundaries[side] == fluid::BoundaryType::Farfield ||
-                        cfg.boundaries[side] == fluid::BoundaryType::Characteristic;
+        uses_farfield = uses_farfield || cfg.boundaries[side] == fluid::compressible::BoundaryType::Farfield ||
+                        cfg.boundaries[side] == fluid::compressible::BoundaryType::Characteristic;
     }
     if (bc.contains("farfield"))
         cfg.farfield = flow_state(bc.at("farfield"), "boundaries.farfield", false);

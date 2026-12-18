@@ -1,14 +1,14 @@
-#include "cfd/fluid/fluxes.hpp"
+#include "cfd/fluid/compressible/fluxes.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
 
-#include "cfd/fluid/ideal_gas.hpp"
-#include "cfd/fluid/inadmissible_state.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
+#include "cfd/fluid/compressible/inadmissible_state.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 namespace {
 
 /// @brief Throw std::invalid_argument unless `n` has unit length.
@@ -151,4 +151,4 @@ Conserved slip_wall_flux(const Conserved& U, const Vec2& n, double gamma, WallPr
     return {0.0, p_star * n[0], p_star * n[1], 0.0};
 }
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

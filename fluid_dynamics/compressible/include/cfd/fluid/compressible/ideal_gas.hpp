@@ -8,10 +8,10 @@
 #include <optional>
 #include <string>
 
-#include "cfd/fluid/conserved.hpp"
-#include "cfd/fluid/primitive.hpp"
+#include "cfd/fluid/compressible/conserved.hpp"
+#include "cfd/fluid/compressible/primitive.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief Default ratio of specific heats (air).
 inline constexpr double kDefaultGamma = 1.4;
@@ -42,4 +42,4 @@ Conserved to_conserved(const Primitive& W, double gamma);
 /// @brief Speed of sound `sqrt(γ p / ρ)` of an admissible primitive state.
 double sound_speed(const Primitive& W, double gamma);
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

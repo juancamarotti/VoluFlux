@@ -60,7 +60,8 @@ if(DOXYGEN_FOUND)
   doxygen_add_docs(docs ${CMAKE_SOURCE_DIR}/README.md ${CMAKE_SOURCE_DIR}/docs ${CMAKE_SOURCE_DIR}/examples
                    ${CMAKE_SOURCE_DIR}/core/include
                    ${CMAKE_SOURCE_DIR}/geometry/include ${CMAKE_SOURCE_DIR}/finite_volume/include
-                   ${CMAKE_SOURCE_DIR}/fluid_dynamics/include ${CMAKE_SOURCE_DIR}/io/include
+                   ${CMAKE_SOURCE_DIR}/fluid_dynamics/compressible/include
+                   ${CMAKE_SOURCE_DIR}/fluid_dynamics/incompressible/include ${CMAKE_SOURCE_DIR}/io/include
                    COMMENT "Generating API documentation")
 endif()
 

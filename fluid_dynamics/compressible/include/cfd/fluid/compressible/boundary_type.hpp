@@ -2,7 +2,7 @@
 /// @file
 /// @brief Boundary treatments available in this release.
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief How a boundary face exchanges flux with the exterior.
 enum class BoundaryType {
@@ -13,4 +13,4 @@ enum class BoundaryType {
                      ///< incoming waves from the far-field state, outgoing ones from inside.
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

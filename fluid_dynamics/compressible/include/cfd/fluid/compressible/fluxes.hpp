@@ -9,11 +9,11 @@
 /// (std::invalid_argument otherwise, tolerance 1e-12).
 
 #include "cfd/core/types.hpp"
-#include "cfd/fluid/conserved.hpp"
-#include "cfd/fluid/flux_scheme.hpp"
-#include "cfd/fluid/wall_pressure_model.hpp"
+#include "cfd/fluid/compressible/conserved.hpp"
+#include "cfd/fluid/compressible/flux_scheme.hpp"
+#include "cfd/fluid/compressible/wall_pressure_model.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief Physical flux of one state normal to `n`:
 ///        `(ρ uₙ, ρ u uₙ + p nₓ, ρ v uₙ + p n_y, (ρE + p) uₙ)` with `uₙ = u · n`.
@@ -95,4 +95,4 @@ double wall_pressure(const Conserved& U, const Vec2& n, double gamma,
 Conserved slip_wall_flux(const Conserved& U, const Vec2& n, double gamma,
                          WallPressureModel model = WallPressureModel::Reflected);
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

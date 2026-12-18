@@ -1,8 +1,8 @@
-#include "cfd/fluid/boundary_settings.hpp"
+#include "cfd/fluid/compressible/boundary_settings.hpp"
 
 #include <stdexcept>
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 namespace {
 constexpr const char* kSolidWallTag = "solid_wall";  ///< Embedded-wall tag (see cfd::fv::tags).
 }
@@ -24,4 +24,4 @@ void BoundarySettings::Set(const std::string& tag, BoundaryType type) {
 
 bool BoundarySettings::Has(const std::string& tag) const { return types_.count(tag) != 0; }
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

@@ -79,7 +79,7 @@ grid, Mach 0.3 impulsive start, slip top/bottom, t = 0.3):
 | 0.3 h | 50 | 1.3e-13 | 0.071192 | 5e-17 | 1.2e-13 |
 | 0.7 h | 50 | 1.3e-13 | 0.071211 | 8e-18 | 1.2e-13 |
 
-**Oblique shock on a 10° ramp** (Mach 2, `cfd::fluid::ObliqueShock` gives β = 39.31°,
+**Oblique shock on a 10° ramp** (Mach 2, `cfd::fluid::compressible::ObliqueShock` gives β = 39.31°,
 p₂/p₁ = 1.7066, ρ₂/ρ₁ = 1.4584, M₂ = 1.6405): the steady state on two grids, averaged
 behind the shock, must be within 5 % of theory and clearly closer on the finer grid;
 the fitted shock angle must be within 1°. The second-order scheme on the coarser grid

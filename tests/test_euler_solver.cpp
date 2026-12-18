@@ -4,16 +4,16 @@
 #include <numbers>
 
 #include "cfd/core/model.hpp"
-#include "cfd/fluid/compressible_euler_solver.hpp"
-#include "cfd/fluid/fluxes.hpp"
-#include "cfd/fluid/ideal_gas.hpp"
-#include "cfd/fluid/inadmissible_state.hpp"
+#include "cfd/fluid/compressible/compressible_euler_solver.hpp"
+#include "cfd/fluid/compressible/fluxes.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
+#include "cfd/fluid/compressible/inadmissible_state.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
 #include "test_meshes.hpp"
 #include "test_support.hpp"
 
 using namespace cfd;
-using namespace cfd::fluid;
+using namespace cfd::fluid::compressible;
 
 namespace {
 

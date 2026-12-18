@@ -1,13 +1,13 @@
-#include "cfd/fluid/oblique_shock.hpp"
+#include "cfd/fluid/compressible/oblique_shock.hpp"
 
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
 #include <string>
 
-#include "cfd/fluid/ideal_gas.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 namespace {
 
@@ -69,4 +69,4 @@ ObliqueShock::ObliqueShock(double mach, double deflection, double gamma) {
     downstream_mach_ = mn2 / std::sin(beta_ - deflection);
 }
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

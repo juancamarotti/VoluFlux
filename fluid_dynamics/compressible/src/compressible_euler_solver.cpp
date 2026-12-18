@@ -1,15 +1,15 @@
-#include "cfd/fluid/compressible_euler_solver.hpp"
+#include "cfd/fluid/compressible/compressible_euler_solver.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
 
-#include "cfd/fluid/fluxes.hpp"
-#include "cfd/fluid/ideal_gas.hpp"
-#include "cfd/fluid/inadmissible_state.hpp"
+#include "cfd/fluid/compressible/fluxes.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
+#include "cfd/fluid/compressible/inadmissible_state.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 CompressibleEulerSolver::CompressibleEulerSolver(const ModelPart& fluid, double gamma,
                                                  const BoundarySettings& boundaries,
@@ -266,4 +266,4 @@ StepResult CompressibleEulerSolver::Advance(FluidSolution& solution, double requ
     throw InadmissibleState(msg.str());
 }
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

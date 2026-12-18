@@ -1,12 +1,12 @@
-#include "cfd/fluid/ideal_gas.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
 
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
 
-#include "cfd/fluid/inadmissible_state.hpp"
+#include "cfd/fluid/compressible/inadmissible_state.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 namespace {
 
 /// @brief "(a, b, c, d)" with full precision, for diagnostics.
@@ -70,4 +70,4 @@ Conserved to_conserved(const Primitive& W, double gamma) {
 
 double sound_speed(const Primitive& W, double gamma) { return std::sqrt(gamma * W.p / W.rho); }
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

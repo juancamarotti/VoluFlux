@@ -2,7 +2,7 @@
 /// @file
 /// @brief Exact attached oblique shock (θ-β-M relation) for verification.
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief Weak attached oblique shock turning a uniform supersonic flow by a
 /// deflection angle θ, as in front of a wedge or a compression ramp.
@@ -44,4 +44,4 @@ private:
     double downstream_mach_;
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

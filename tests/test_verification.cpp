@@ -11,16 +11,16 @@
 
 #include "cfd/core/measures.hpp"
 #include "cfd/core/model.hpp"
-#include "cfd/fluid/compressible_euler_solver.hpp"
-#include "cfd/fluid/exact_riemann_solver.hpp"
-#include "cfd/fluid/fluxes.hpp"
-#include "cfd/fluid/ideal_gas.hpp"
-#include "cfd/fluid/oblique_shock.hpp"
+#include "cfd/fluid/compressible/compressible_euler_solver.hpp"
+#include "cfd/fluid/compressible/exact_riemann_solver.hpp"
+#include "cfd/fluid/compressible/fluxes.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
+#include "cfd/fluid/compressible/oblique_shock.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
 #include "test_support.hpp"
 
 using namespace cfd;
-using namespace cfd::fluid;
+using namespace cfd::fluid::compressible;
 
 namespace {
 

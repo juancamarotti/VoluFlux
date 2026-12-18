@@ -2,9 +2,9 @@
 /// @file
 /// @brief Exact solution of the 1D Riemann problem for the ideal-gas Euler equations.
 
-#include "cfd/fluid/primitive.hpp"
+#include "cfd/fluid/compressible/primitive.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief Exact self-similar solution of a Riemann problem in x (Toro,
 ///        "Riemann Solvers and Numerical Methods for Fluid Dynamics", ch. 4).
@@ -39,4 +39,4 @@ private:
     double p_star_ = 0.0, u_star_ = 0.0;
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

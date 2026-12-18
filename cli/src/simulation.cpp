@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "cfd/core/model.hpp"
-#include "cfd/fluid/compressible_euler_solver.hpp"
+#include "cfd/fluid/compressible/compressible_euler_solver.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
 #include "cfd/io/diagnostics_writer.hpp"
 #include "cfd/io/vtk_writer.hpp"
@@ -69,17 +69,17 @@ void run_simulation(const io::RunConfig& cfg, std::ostream& log) {
     const fv::GridCellMap map = builder.Build(fluid, cfg.solid);
     log_mesh(fluid, grid, map, log);
 
-    fluid::BoundarySettings boundaries;
+    fluid::compressible::BoundarySettings boundaries;
     for (const auto& [tag, type] : cfg.boundaries) boundaries.Set(tag, type);
     if (cfg.farfield) boundaries.SetFarfieldState(*cfg.farfield);
-    fluid::CompressibleEulerSolver solver(fluid, cfg.gamma, boundaries, cfg.solver);
+    fluid::compressible::CompressibleEulerSolver solver(fluid, cfg.gamma, boundaries, cfg.solver);
 
-    fluid::FluidSolution solution(fluid);
+    fluid::compressible::FluidSolution solution(fluid);
     for (CellId id : fluid.CellIds()) {
-        fluid::Primitive w = cfg.initial.state;
+        fluid::compressible::Primitive w = cfg.initial.state;
         if (cfg.initial.type == io::RunConfig::InitialType::RiemannX)
             w = fluid.GetCell(id).Centroid()[0] < cfg.initial.x_split ? cfg.initial.left : cfg.initial.right;
-        solution.State(id) = fluid::to_conserved(w, cfg.gamma);
+        solution.State(id) = fluid::compressible::to_conserved(w, cfg.gamma);
     }
 
     const auto& out = cfg.output.directory;
@@ -109,7 +109,7 @@ void run_simulation(const io::RunConfig& cfg, std::ostream& log) {
     std::size_t total_retries = 0;
     while (end - solution.Time() > 1e-12 * end) {
         const double dt = std::min(end - solution.Time(), solver.EstimateDt(solution, cfg.cfl));
-        const fluid::StepResult r = solver.Advance(solution, dt);
+        const fluid::compressible::StepResult r = solver.Advance(solution, dt);
         total_retries += r.retries;
         if (r.retries > 0)
             log << "warning: step " << solution.Step() << " needed " << r.retries << " halving(s); accepted dt "

@@ -3,8 +3,8 @@
 /// @brief Scalar run diagnostics.
 
 #include "cfd/core/model_part.hpp"
-#include "cfd/fluid/fluid_solution.hpp"
-#include "cfd/fluid/wall_pressure_model.hpp"
+#include "cfd/fluid/compressible/fluid_solution.hpp"
+#include "cfd/fluid/compressible/wall_pressure_model.hpp"
 
 namespace cfd::io {
 
@@ -25,9 +25,9 @@ struct Diagnostics {
 /// With constant reconstruction it is exactly the momentum the solver removes
 /// from the gas; with linear reconstruction the solver uses face values, so
 /// the two differ by the reconstruction error.
-/// @throws fluid::InadmissibleState if a state, or a wall pressure, is
+/// @throws fluid::compressible::InadmissibleState if a state, or a wall pressure, is
 ///         inadmissible.
-Diagnostics compute_diagnostics(const ModelPart& fluid, const fluid::FluidSolution& solution, double gamma,
-                                fluid::WallPressureModel wall = fluid::WallPressureModel::Reflected);
+Diagnostics compute_diagnostics(const ModelPart& fluid, const fluid::compressible::FluidSolution& solution, double gamma,
+                                fluid::compressible::WallPressureModel wall = fluid::compressible::WallPressureModel::Reflected);
 
 }  // namespace cfd::io

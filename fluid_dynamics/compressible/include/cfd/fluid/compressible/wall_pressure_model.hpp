@@ -2,7 +2,7 @@
 /// @file
 /// @brief Choice of slip-wall pressure.
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief How wall_pressure() computes the pressure p* on a slip wall from
 ///        the adjacent state and its normal velocity uₙ towards the wall.
@@ -16,4 +16,4 @@ enum class WallPressureModel {
     Exact,
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

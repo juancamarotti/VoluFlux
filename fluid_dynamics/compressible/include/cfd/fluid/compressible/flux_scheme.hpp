@@ -2,7 +2,7 @@
 /// @file
 /// @brief Choice of numerical flux for internal and far-field faces.
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 /// @brief Approximate Riemann solver used on internal and far-field faces.
 ///
@@ -13,4 +13,4 @@ enum class FluxScheme {
     Hllc,     ///< HLLC (Toro): resolves contact and shear waves; Einfeldt wave speeds.
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

@@ -21,15 +21,16 @@ tools/                           check_vtu.py (sanity checks), plot_vtu.py (PNG 
                                  naca_airfoil.py (profile generator), plot_airfoil.py,
                                  plot_examples.py (figures of the example READMEs)
 fluid_dynamics/                  both flow solvers, one library (cfd::fluid_dynamics):
-  include/cfd/fluid/             cfd::fluid — compressible Euler: Conserved/Primitive states,
-                                 ideal-gas conversions and admissibility, fluxes, boundary
-                                 settings, FluidSolution, CompressibleEulerSolver
-  include/cfd/fluid/incompressible/  cfd::fluid::incompressible — incompressible Navier-Stokes
-                                 (projection method, see [incompressible.md](incompressible.md)):
-                                 IncompressibleSolution, WallVelocities, ProjectionGeometry,
-                                 SparseMatrix, conjugate_gradient, PressureProjection,
-                                 IncompressibleSolver
-  src/, src/incompressible/      sources of the two solvers
+  compressible/include/cfd/fluid/compressible/      cfd::fluid::compressible — compressible
+                                 Euler: Conserved/Primitive states, ideal-gas conversions and
+                                 admissibility, fluxes, boundary settings, FluidSolution,
+                                 CompressibleEulerSolver, ExactRiemannSolver, ObliqueShock
+  incompressible/include/cfd/fluid/incompressible/  cfd::fluid::incompressible — incompressible
+                                 Navier-Stokes (projection method, see
+                                 [incompressible.md](incompressible.md)): IncompressibleSolution,
+                                 WallVelocities, ProjectionGeometry, SparseMatrix,
+                                 conjugate_gradient, PressureProjection, IncompressibleSolver
+  compressible/src/, incompressible/src/   sources
 tests/    CTest executables with a small header-only check harness
 ```
 
@@ -201,8 +202,8 @@ The code follows the *CFD Playground implementation specification v0.2*, stages 
   `tools/naca_airfoil.py`, `tools/plot_airfoil.py`, `tools/plot_examples.py`, and a
   folder per example with its own README and figures.
 - Points in `.vtu` files are shared between cells (one per node) instead of duplicated.
-- Verification additions: `cfd::fluid::ExactRiemannSolver` (Toro's exact solver),
-  `cfd::fluid::ObliqueShock` (θ-β-M relation) and
+- Verification additions: `cfd::fluid::compressible::ExactRiemannSolver` (Toro's exact solver),
+  `cfd::fluid::compressible::ObliqueShock` (θ-β-M relation) and
   the Python tools in `tools/`.
 - Interval end points on grid edges are inserted into the cell polygons as collinear
   vertices, so every face's nodes are vertices of the polygons of its cells.

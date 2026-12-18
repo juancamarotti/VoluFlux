@@ -1,12 +1,12 @@
-#include "cfd/fluid/exact_riemann_solver.hpp"
+#include "cfd/fluid/compressible/exact_riemann_solver.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-#include "cfd/fluid/ideal_gas.hpp"
+#include "cfd/fluid/compressible/ideal_gas.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 ExactRiemannSolver::ExactRiemannSolver(const Primitive& left, const Primitive& right, double gamma)
     : left_(left), right_(right), gamma_(gamma) {
@@ -89,4 +89,4 @@ Primitive ExactRiemannSolver::Sample(double xi) const {
             R.p * std::pow(cf / c, 2.0 * g / (g - 1.0))};
 }
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

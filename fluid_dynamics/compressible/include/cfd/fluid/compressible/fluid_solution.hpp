@@ -6,9 +6,9 @@
 
 #include "cfd/core/cell_field.hpp"
 #include "cfd/core/model_part.hpp"
-#include "cfd/fluid/conserved.hpp"
+#include "cfd/fluid/compressible/conserved.hpp"
 
-namespace cfd::fluid {
+namespace cfd::fluid::compressible {
 
 class CompressibleEulerSolver;
 
@@ -47,4 +47,4 @@ private:
     std::size_t step_ = 0;
 };
 
-}  // namespace cfd::fluid
+}  // namespace cfd::fluid::compressible

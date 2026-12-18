@@ -11,7 +11,7 @@ stationary embedded polygon).
 | 1. Foundation: CMake, model/model parts/entities, CTest | done |
 | 2. Geometry: polygon validation, cut-cell builder | done |
 | 3. Physics: ideal gas, Rusanov, wall flux | done |
-| 4. Solver: residual, time step, forward Euler | — |
+| 4. Solver: residual, time step, forward Euler | done |
 | 5. Run interface: JSON, CLI, VTK/CSV | — |
 | 6. Verification and docs | — |
 
@@ -58,7 +58,8 @@ finite_volume/include/cfd/fv/    cfd::fv — CartesianGrid, GridCellMap, CutCell
                                  boundary tags, closure check
 fluid_dynamics/include/cfd/fluid/  cfd::fluid — Conserved/Primitive states, ideal-gas
                                  conversions and admissibility, normal/Rusanov/slip-wall
-                                 fluxes, InadmissibleState exception
+                                 fluxes, InadmissibleState exception, BoundarySettings,
+                                 FluidSolution, CompressibleEulerSolver
 tests/    CTest executables with a small header-only check harness
 ```
 
@@ -89,6 +90,19 @@ tests/    CTest executables with a small header-only check harness
 - Known limitation: a solid vertex exactly on a grid line (not at a grid node) with the
   solid on one side forms a pinch point and is rejected; move the vertex or the grid.
 
+## Solver (as implemented)
+
+- Residual `R_i = Σ A_f F_f` with each internal face evaluated once (owner `+=`,
+  neighbour `-=`); transmissive faces use the physical flux of the interior state,
+  slip walls (outer `slip_wall` and every `solid_wall` face) the reflected-state flux.
+- `EstimateDt` returns `CFL · min_i V_i / Σ_e A_e λ_e` over all faces of each cell and
+  reports the limiting cell; the caller clips to the end time.
+- `Advance` evaluates the residual once, then tries `dt, dt/2, …` (at most 12
+  halvings) until every trial state is finite with `ρ > 0`, `p > 0`. Only an accepted
+  update is committed. A nonphysical slip-wall pressure stops the step with an error.
+- Rest-state test tolerance: every conserved component stays within `1e-12` of the
+  initial value over 50 steps (oblique, grid-aligned and circular solids).
+
 ## Deviations from the specification
 
 - CMake targets are named `cfd_core`, … with aliases `cfd::core`, … instead of bare
@@ -106,5 +120,13 @@ tests/    CTest executables with a small header-only check harness
   `admissibility_error`, `validate_gamma`, and the `InadmissibleState` exception (so the
   time integrator can retry only on inadmissible states). Flux functions reject
   non-unit normals.
+- Solver additions: `CompressibleEulerSolver::ComputeResidual` (public for
+  verification), `Gamma`, an optional limiting-cell output of `EstimateDt`;
+  `FluidSolution::Field/Part`; `BoundarySettings::Has` and a constructor presetting
+  `solid_wall` to slip. `fluid_dynamics` links only `core` for now (it does not need
+  the FV builder).
+- The worked one-step regression is run on a full 3×3 mesh: only the centre cell and
+  its open neighbours carry the prescribed states, other cells are at rest so that
+  distant walls stay admissible.
 - Interval end points on grid edges are inserted into the cell polygons as collinear
   vertices, so every face's nodes are vertices of the polygons of its cells.

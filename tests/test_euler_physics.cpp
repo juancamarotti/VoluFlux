@@ -1,0 +1,131 @@
+#include <cmath>
+#include <vector>
+
+#include "cfd/fluid/fluxes.hpp"
+#include "cfd/fluid/ideal_gas.hpp"
+#include "cfd/fluid/inadmissible_state.hpp"
+#include "test_support.hpp"
+
+using namespace cfd;
+using namespace cfd::fluid;
+
+namespace {
+
+constexpr double kGamma = 1.4;
+
+/// @brief Check all four components of `a` against `b`.
+void check_state(const Conserved& a, const Conserved& b, double tol) {
+    for (std::size_t k = 0; k < 4; ++k) CHECK_NEAR(a[k], b[k], tol);
+}
+
+const std::vector<Primitive> kStates{
+    {1.0, 0.0, 0.0, 1.0}, {1.0, 1.0, -1.0, 1.0}, {0.125, -0.3, 2.5, 0.1}, {5.0, 100.0, 3.0, 1e5}, {1e-3, 0.2, 0.0, 1e-4}};
+const std::vector<Vec2> kNormals{{1.0, 0.0}, {0.0, -1.0}, {0.6, 0.8}, {-1.0 / std::sqrt(2.0), 1.0 / std::sqrt(2.0)}};
+
+void test_conversions() {
+    for (const Primitive& W : kStates) {
+        const Primitive back = to_primitive(to_conserved(W, kGamma), kGamma);
+        CHECK_NEAR(back.rho, W.rho, 1e-14 * W.rho);
+        CHECK_NEAR(back.u, W.u, 1e-13 * (1.0 + std::fabs(W.u)));
+        CHECK_NEAR(back.v, W.v, 1e-13 * (1.0 + std::fabs(W.v)));
+        CHECK_NEAR(back.p, W.p, 1e-12 * W.p);
+    }
+    const Conserved U = to_conserved({1.0, 1.0, 0.0, 1.0}, kGamma);
+    check_state(U, {1.0, 1.0, 0.0, 3.0}, 1e-15);
+    CHECK_NEAR(sound_speed({1.0, 0.0, 0.0, 1.0}, kGamma), std::sqrt(1.4), 1e-15);
+}
+
+void test_normal_flux() {
+    // Reference: rho = 1, u = 1, v = 0, p = 1 gives F_x = (1, 2, 0, 4).
+    const Conserved U{1.0, 1.0, 0.0, 3.0};
+    check_state(normal_flux(U, {1.0, 0.0}, kGamma), {1.0, 2.0, 0.0, 4.0}, 1e-15);
+    check_state(normal_flux(U, {0.0, 1.0}, kGamma), {0.0, 0.0, 1.0, 0.0}, 1e-15);
+    CHECK_NEAR(max_wave_speed(U, {1.0, 0.0}, kGamma), 1.0 + std::sqrt(1.4), 1e-15);
+}
+
+void test_rusanov() {
+    for (const Primitive& WL : kStates)
+        for (const Vec2& n : kNormals) {
+            const Conserved L = to_conserved(WL, kGamma);
+            const Conserved F = normal_flux(L, n, kGamma);
+            const double scale = 1.0 + std::fabs(F[0]) + std::fabs(F[1]) + std::fabs(F[2]) + std::fabs(F[3]);
+            check_state(rusanov_flux(L, L, n, kGamma), F, 1e-14 * scale);  // consistency
+            for (const Primitive& WR : kStates) {
+                const Conserved R = to_conserved(WR, kGamma);
+                const Conserved forward = rusanov_flux(L, R, n, kGamma);
+                const Conserved backward = rusanov_flux(R, L, {-n[0], -n[1]}, kGamma);
+                for (std::size_t k = 0; k < 4; ++k)
+                    CHECK_NEAR(forward[k], -backward[k], 1e-14 * (1.0 + std::fabs(forward[k])));  // conservation
+            }
+        }
+    // Left face of the spec's worked one-step regression, oriented in +x.
+    const Conserved left = to_conserved({2.0, 1.0, -1.0, 1.0}, kGamma);
+    const Conserved current = to_conserved({1.0, 1.0, -1.0, 1.0}, kGamma);
+    check_state(current, {1.0, 1.0, -1.0, 3.5}, 1e-15);
+    check_state(rusanov_flux(left, current, {1.0, 0.0}, kGamma),
+                {2.59160798, 3.59160798, -2.59160798, 6.09160798}, 1e-8);
+}
+
+void test_slip_wall() {
+    for (const Primitive& W : kStates)
+        for (const Vec2& n : kNormals) {
+            const Conserved U = to_conserved(W, kGamma);
+            Conserved F;
+            try {
+                F = slip_wall_flux(U, n, kGamma);
+            } catch (const InadmissibleState&) {
+                continue;  // strong expansion; covered below
+            }
+            CHECK(F[0] == 0.0 && F[3] == 0.0);  // no mass or energy through the wall
+            const Conserved R = reflect(U, n);
+            CHECK_NEAR(R[0], U[0], 0.0);
+            CHECK_NEAR(R[3], U[3], 0.0);
+            const Conserved G = rusanov_flux(U, R, n, kGamma);
+            const double scale = 1.0 + std::fabs(G[1]) + std::fabs(G[2]);
+            check_state(F, G, 1e-13 * scale);
+        }
+    // Tangential flow: p* = p. Spec example: state (1, 1, -1, 1) on the wall (1, 1)/sqrt(2).
+    const Vec2 n{1.0 / std::sqrt(2.0), 1.0 / std::sqrt(2.0)};
+    const Conserved U = to_conserved({1.0, 1.0, -1.0, 1.0}, kGamma);
+    CHECK_NEAR(wall_pressure(U, n, kGamma), 1.0, 1e-15);
+    const Conserved F = slip_wall_flux(U, n, kGamma);
+    CHECK_NEAR(F[1] * std::sqrt(2.0), 1.0, 1e-15);  // integrated over length sqrt(2): (0, 1, 1, 0)
+    CHECK_NEAR(F[2] * std::sqrt(2.0), 1.0, 1e-15);
+    // Flow into the wall raises the pressure.
+    CHECK(wall_pressure(to_conserved({1.0, 2.0, 0.0, 1.0}, kGamma), {1.0, 0.0}, kGamma) > 1.0);
+}
+
+void test_failures() {
+    CHECK_THROWS_WITH("non-positive density", to_primitive({-1.0, 0.0, 0.0, 1.0}, kGamma));
+    CHECK_THROWS_WITH("non-positive pressure", to_primitive({1.0, 2.0, 0.0, 1.0}, kGamma));  // kinetic > total
+    CHECK_THROWS_WITH("non-finite conserved component 3", to_primitive({1.0, 0.0, 0.0, std::nan("")}, kGamma));
+    CHECK_THROWS_WITH("inadmissible primitive", to_conserved({1.0, 0.0, 0.0, -1.0}, kGamma));
+    CHECK(!is_admissible({0.0, 0.0, 0.0, 1.0}, kGamma) && is_admissible({1.0, 0.0, 0.0, 1.0}, kGamma));
+    CHECK_THROWS_WITH("inadmissible state", rusanov_flux({1.0, 0.0, 0.0, 1.0}, {1.0, 0.0, 0.0, -1.0}, {1, 0}, kGamma));
+    CHECK_THROWS_WITH("not a unit vector", normal_flux({1.0, 0.0, 0.0, 3.0}, {2.0, 0.0}, kGamma));
+    // Fast flow away from the wall: p* = 1 + 25 - (5 + c) * 5 < 0.
+    CHECK_THROWS_WITH("nonphysical slip-wall pressure",
+                      slip_wall_flux(to_conserved({1.0, -5.0, 0.0, 1.0}, kGamma), {1.0, 0.0}, kGamma));
+    // The dedicated type is catchable separately from other errors.
+    bool caught = false;
+    try {
+        to_primitive({-1.0, 0.0, 0.0, 1.0}, kGamma);
+    } catch (const InadmissibleState&) {
+        caught = true;
+    }
+    CHECK(caught);
+    CHECK_THROWS_WITH("greater than 1", validate_gamma(1.0));
+    CHECK_THROWS(validate_gamma(std::nan("")));
+    validate_gamma(kDefaultGamma);
+}
+
+}  // namespace
+
+int main() {
+    cfd_test::run("conversions", test_conversions);
+    cfd_test::run("normal flux", test_normal_flux);
+    cfd_test::run("rusanov", test_rusanov);
+    cfd_test::run("slip wall", test_slip_wall);
+    cfd_test::run("failures", test_failures);
+    return cfd_test::summary("test_euler_physics");
+}

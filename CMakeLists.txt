@@ -35,6 +35,7 @@ find_package(Boost 1.71 REQUIRED)
 add_subdirectory(core)
 add_subdirectory(geometry)
 add_subdirectory(finite_volume)
+add_subdirectory(fluid_dynamics)
 
 # API documentation: `cmake --build build --target docs` (needs Doxygen).
 find_package(Doxygen QUIET)
@@ -51,6 +52,7 @@ if(DOXYGEN_FOUND)
   set(DOXYGEN_USE_MDFILE_AS_MAINPAGE ${CMAKE_SOURCE_DIR}/README.md)
   doxygen_add_docs(docs ${CMAKE_SOURCE_DIR}/README.md ${CMAKE_SOURCE_DIR}/core/include
                    ${CMAKE_SOURCE_DIR}/geometry/include ${CMAKE_SOURCE_DIR}/finite_volume/include
+                   ${CMAKE_SOURCE_DIR}/fluid_dynamics/include
                    COMMENT "Generating API documentation")
 endif()
 

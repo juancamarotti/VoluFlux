@@ -10,7 +10,7 @@ stationary embedded polygon).
 |---|---|
 | 1. Foundation: CMake, model/model parts/entities, CTest | done |
 | 2. Geometry: polygon validation, cut-cell builder | done |
-| 3. Physics: ideal gas, Rusanov, wall flux | — |
+| 3. Physics: ideal gas, Rusanov, wall flux | done |
 | 4. Solver: residual, time step, forward Euler | — |
 | 5. Run interface: JSON, CLI, VTK/CSV | — |
 | 6. Verification and docs | — |
@@ -56,6 +56,9 @@ core/include/cfd/core/   one header per class:
 geometry/include/cfd/geometry/   cfd::geometry — polygon validation, subtraction (Boost.Geometry)
 finite_volume/include/cfd/fv/    cfd::fv — CartesianGrid, GridCellMap, CutCellBuilder,
                                  boundary tags, closure check
+fluid_dynamics/include/cfd/fluid/  cfd::fluid — Conserved/Primitive states, ideal-gas
+                                 conversions and admissibility, normal/Rusanov/slip-wall
+                                 fluxes, InadmissibleState exception
 tests/    CTest executables with a small header-only check harness
 ```
 
@@ -99,5 +102,9 @@ tests/    CTest executables with a small header-only check harness
 - `CutCellBuilder::Build` is `const`; the builder stores a copy of the grid.
   Additions: `CutCellBuilder::Tolerance`, `CartesianGrid::XLine/YLine/SquareArea`,
   `GridCellMap::Nx/Ny`, and `fv::closure_vector`.
+- Physics additions: `max_wave_speed`, `reflect`, `wall_pressure`, `is_admissible`,
+  `admissibility_error`, `validate_gamma`, and the `InadmissibleState` exception (so the
+  time integrator can retry only on inadmissible states). Flux functions reject
+  non-unit normals.
 - Interval end points on grid edges are inserted into the cell polygons as collinear
   vertices, so every face's nodes are vertices of the polygons of its cells.

@@ -4,6 +4,7 @@ add_library(cfd_fluid_dynamics
   src/boundary_settings.cpp
   src/fluid_solution.cpp
   src/compressible_euler_solver.cpp
+  src/exact_riemann_solver.cpp
 )
 add_library(cfd::fluid_dynamics ALIAS cfd_fluid_dynamics)
 target_include_directories(cfd_fluid_dynamics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

@@ -50,3 +50,19 @@ endforeach()
 add_test(NAME cli_rejects_usage
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:cfd_playground> -DARGS=frobnicate -DEXPECT_CODE=2
                  -DPATTERN=usage -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_failure.cmake)
+cfd_add_test(test_verification cfd::fluid_dynamics cfd::finite_volume)
+
+# Inspect the exported example snapshots (needs Python 3, standard library only).
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  # example | expected fluid area (domain minus solid)
+  foreach(entry "uniform|0.5" "sod_shock_tube|0.01" "obstacle|0.473")
+    string(REPLACE "|" ";" parts "${entry}")
+    list(GET parts 0 example)
+    list(GET parts 1 area)
+    add_test(NAME vtu_check_${example}
+             COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/tools/check_vtu.py
+                     ${CMAKE_CURRENT_BINARY_DIR}/example_output/${example}/snapshot_000000.vtu --expect-area ${area})
+    set_tests_properties(vtu_check_${example} PROPERTIES FIXTURES_REQUIRED run_${example})
+  endforeach()
+endif()

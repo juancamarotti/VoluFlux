@@ -13,7 +13,7 @@ stationary embedded polygon).
 | 3. Physics: ideal gas, Rusanov, wall flux | done |
 | 4. Solver: residual, time step, forward Euler | done |
 | 5. Run interface: JSON, CLI, VTK/CSV | done |
-| 6. Verification and docs | — |
+| 6. Verification and docs | done |
 
 ## Dependencies
 
@@ -86,6 +86,7 @@ io/include/cfd/io/               cfd::io — RunConfig, JSON loader, VTK (.vtu/.
                                  diagnostics.csv writers
 cli/                             cfd_playground executable (run driver)
 examples/                        uniform, sod_shock_tube, obstacle
+tools/                           check_vtu.py (sanity checks), plot_vtu.py (PNG of a field)
 fluid_dynamics/include/cfd/fluid/  cfd::fluid — Conserved/Primitive states, ideal-gas
                                  conversions and admissibility, normal/Rusanov/slip-wall
                                  fluxes, InadmissibleState exception, BoundarySettings,
@@ -133,6 +134,61 @@ tests/    CTest executables with a small header-only check harness
 - Rest-state test tolerance: every conserved component stays within `1e-12` of the
   initial value over 50 steps (oblique, grid-aligned and circular solids).
 
+## Verification
+
+`ctest` runs 26 tests: unit tests per module, the three examples through the CLI,
+checks of their output (`tools/check_vtu.py`) and the error paths of the CLI.
+`test_verification` prints the numbers below (Release, GCC 13.3):
+
+**Exact Riemann solver** — star pressure, velocity and densities of Toro's five test
+problems (table 4.3) to the published digits.
+
+**Sod tube embedded in the 2D grid** (n × 2 cells, slip top/bottom, t = 0.2, CFL 0.4),
+L1 density error per unit length against the exact solution:
+
+| n | L1 error | observed order |
+|---|---|---|
+| 100 | 2.617e-2 | — |
+| 200 | 1.785e-2 | 0.55 |
+| 400 | 1.169e-2 | 0.61 |
+| 800 | 7.525e-3 | 0.64 |
+
+The order approaches the ~0.5–1 expected for a first-order scheme with a shock and a
+contact discontinuity; the y velocity stays below 1e-12.
+
+**Polygonal cylinder translated by fractions of a cell** (48-gon, r = 0.153, 80 × 40
+grid, Mach 0.3 impulsive start, slip top/bottom, t = 0.3):
+
+| shift | cut cells | fluid area error | F_x on the cylinder | F_y | mass balance error |
+|---|---|---|---|---|---|
+| 0 | 52 | 1.3e-13 | 0.071208 | 6e-17 | 1.3e-13 |
+| 0.3 h | 50 | 1.3e-13 | 0.071192 | 5e-17 | 1.2e-13 |
+| 0.7 h | 50 | 1.3e-13 | 0.071211 | 8e-18 | 1.2e-13 |
+
+**Other solver checks**: the worked one-step regression (regular and cut cell), rest
+state preserved to 1e-12 around oblique, grid-aligned and circular solids, mass and
+energy conserved to 1e-14 in a closed box, and the global flux balance.
+
+Inspect results: `python3 tools/check_vtu.py out/obstacle/snapshot_000479.vtu`,
+`python3 tools/plot_vtu.py <file.vtu> pressure.png --field pressure --edges`
+(needs matplotlib), or open `run.pvd` in ParaView.
+
+## Known limitations
+
+- Physics: inviscid, first order (constant reconstruction, Rusanov, forward Euler);
+  results are diffusive. No characteristic inflow/outflow conditions: outer sides are
+  `transmissive` (may reflect waves) or `slip_wall`.
+- Slip-wall pressure `p*` is approximate; for flow leaving a wall faster than about
+  `c/γ` it becomes negative and the run stops (impulsive starts above roughly Mach 0.7
+  past blunt bodies).
+- Geometry: one simple polygon strictly inside the domain. A square whose fluid part is
+  split into pieces is rejected, so solids thinner than about two cells (sharp trailing
+  edges) need a blunt end. A vertex exactly on a grid line can create a pinch point and
+  is rejected; shift the polygon slightly.
+- Small cut cells limit the global time step (no cell merging yet); the CLI warns when
+  the limiting cell has a fluid fraction below 0.1.
+- Single-threaded; ASCII VTK output.
+
 ## Deviations from the specification
 
 - CMake targets are named `cfd_core`, … with aliases `cfd::core`, … instead of bare
@@ -164,5 +220,7 @@ tests/    CTest executables with a small header-only check harness
   at 1.0 the rear face of the obstacle sees `u·n = -1` and the approximate wall pressure
   `p*` becomes negative (spec §6.1), which the solver correctly reports as an error.
 - Points in `.vtu` files are shared between cells (one per node) instead of duplicated.
+- Verification additions: `cfd::fluid::ExactRiemannSolver` (Toro's exact solver) and
+  the Python tools in `tools/`.
 - Interval end points on grid edges are inserted into the cell polygons as collinear
   vertices, so every face's nodes are vertices of the polygons of its cells.

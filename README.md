@@ -3,28 +3,34 @@
 </p>
 
 <p align="center">
-  Compressible flow around arbitrary shapes, on a Cartesian grid with cut cells.<br>
+  Compressible and incompressible flow around arbitrary shapes, on a Cartesian grid with cut cells.<br>
   2D today, 3D planned.<br>
-  C++20 · finite volumes · Euler equations · ParaView output
+  C++20 · finite volumes · Euler and Navier–Stokes equations · ParaView output
 </p>
 
 <p align="center">
   <a href="https://github.com/juancamarotti/VoluFlux/actions/workflows/ci.yml"><img src="https://github.com/juancamarotti/VoluFlux/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
-![Mach 2 flow over a 10° ramp: computed pressure and Mach number with the theoretical oblique shock](examples/oblique_shock/oblique_shock.png)
+![Mach 2 flow over a 10° ramp: computed pressure and Mach number with the theoretical oblique shock](examples/compressible/oblique_shock/oblique_shock.png)
 
 ## What it does
 
-- Solves the compressible **Euler equations** in 2D (ideal gas) with a finite-volume method
-  and a choice of **Rusanov or HLLC** flux, **first or second order** in space and time.
+- **Compressible solver:** the **Euler equations** (ideal gas) with a choice of
+  **Rusanov or HLLC** flux, **first or second order** in space and time, and slip-wall,
+  transmissive, far-field and characteristic boundaries.
+- **Incompressible solver:** the **Navier–Stokes equations** (constant density and
+  viscosity) with a pressure-projection method: explicit time steps, a pressure equation
+  solved by conjugate gradients, discrete mass conservation in every cell, and no-slip
+  walls that can move tangentially (lid-driven cavity). Validated against Ghia et al.;
+  see [docs/incompressible.md](docs/incompressible.md). Command-line runs come next.
 - Places a **solid of any polygonal shape** (airfoil, ramp, obstacle) in a regular
   grid. Cells cut by the solid follow its exact outline, and very small ones are
   merged with a neighbour so they do not slow the run down.
 - Runs from a **JSON file** and writes **ParaView** files plus a CSV log with the force
   on the solid.
-- Is **verified** against exact solutions (shock tube, oblique shock) by tests that run
-  on every push.
+- Is **verified** against exact and reference solutions (shock tube, oblique shock,
+  lid-driven cavity) by tests that run on every push.
 
 ## Quick start
 
@@ -32,16 +38,16 @@
 sudo apt install cmake ninja-build g++ libboost-dev nlohmann-json3-dev
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-ctest --test-dir build                                       # 26 tests
+ctest --test-dir build
 
-./build/cfd_playground run examples/oblique_shock/oblique_shock.json
+./build/cfd_playground run examples/compressible/oblique_shock/oblique_shock.json
 ```
 
-Then open `examples/oblique_shock/out/run.pvd` in ParaView.
+Then open `examples/compressible/oblique_shock/out/run.pvd` in ParaView.
 
 ## Setting up a case
 
-A run is described by one JSON file. This one is flow past a rectangle in a channel:
+A run is described by one JSON file. This one is compressible flow past a rectangle in a channel:
 
 ```json
 {
@@ -63,31 +69,41 @@ All keys are explained in [docs/usage.md](docs/usage.md).
 
 Each example folder has its config, a README explaining the physics, and figures.
 
+### Compressible
+
 | Example | What it shows |
 |---|---|
-| [uniform](examples/uniform/README.md) | A uniform flow stays exactly uniform |
-| [sod_shock_tube](examples/sod_shock_tube/README.md) | Shock, contact and expansion against the exact solution |
-| [obstacle](examples/obstacle/README.md) | Pressure waves and flow around a rectangle in a channel |
-| [naca0012](examples/naca0012/README.md) | Subsonic airfoil at 4°: surface pressure, lift and drag |
-| [oblique_shock](examples/oblique_shock/README.md) | Supersonic flow over a ramp against oblique-shock theory |
-| [cylinder_bow_shock](examples/cylinder_bow_shock/README.md) | Mach 3 bow shock in front of a cylinder: stagnation pressure and standoff |
+| [uniform](examples/compressible/uniform/README.md) | A uniform flow stays exactly uniform |
+| [sod_shock_tube](examples/compressible/sod_shock_tube/README.md) | Shock, contact and expansion against the exact solution |
+| [obstacle](examples/compressible/obstacle/README.md) | Pressure waves and flow around a rectangle in a channel |
+| [naca0012](examples/compressible/naca0012/README.md) | Subsonic airfoil at 4°: surface pressure, lift and drag |
+| [oblique_shock](examples/compressible/oblique_shock/README.md) | Supersonic flow over a ramp against oblique-shock theory |
+| [cylinder_bow_shock](examples/compressible/cylinder_bow_shock/README.md) | Mach 3 bow shock in front of a cylinder: stagnation pressure and standoff |
+
+### Incompressible
+
+| Example | What it shows |
+|---|---|
+| lid_driven_cavity (coming next) | Re = 100 cavity against Ghia et al.; already checked by the tests |
 
 ## Documentation
 
 - [Usage](docs/usage.md): build options, command line, configuration keys, output files, tools
 - [Design](docs/design.md): code layout, mesh and solver, limitations, deviations from the spec
 - [Verification](docs/verification.md): what the tests check and the accuracy results
+- [Incompressible solver](docs/incompressible.md): formulation, boundaries, limitations, validation
 - API reference: `cmake --build build --target docs`, then open `build/docs/html/index.html`
 
 ## Limitations
 
-Inviscid only (first order by default, optional limited second order), one solid polygon,
-simple outer boundaries (transmissive, slip wall, fixed far-field state),
-single-threaded. Details in
+Compressible: inviscid only. Incompressible: walls only (no inflow or outflow yet),
+first order in time, two-point pressure gradients that lose accuracy at cut cells.
+Both: one solid polygon, single-threaded. Details in
 [docs/design.md](docs/design.md#known-limitations).
 
 ## Status
 
 Implements the *CFD Playground implementation specification v0.2* (stages 1–6),
 extended with cell merging, solids that extend beyond the domain, a far-field
-boundary, HLLC, a second-order scheme, an exact wall pressure, the solid force, and the airfoil, oblique-shock and bow-shock examples.
+boundary, HLLC, a second-order scheme, an exact wall pressure, a characteristic far-field boundary, the solid force,
+the airfoil, oblique-shock and bow-shock examples, and an incompressible Navier–Stokes solver.

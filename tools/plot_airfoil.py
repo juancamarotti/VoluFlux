@@ -7,7 +7,7 @@ angle of attack comes from the initial velocity. Lift and drag are the solid
 force (diagnostics.csv) rotated into the free-stream axes and divided by
 0.5 rho U^2 c.
 
-usage: plot_airfoil.py examples/naca0012/naca0012.json [--out figure.png]
+usage: plot_airfoil.py examples/compressible/naca0012/naca0012.json [--out figure.png]
 """
 
 import argparse

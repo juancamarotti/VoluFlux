@@ -47,7 +47,7 @@ this simply imposes the free stream.
 ## Run
 
 ```sh
-./build-rel/cfd_playground run examples/cylinder_bow_shock/cylinder_bow_shock.json
+./build-rel/cfd_playground run examples/compressible/cylinder_bow_shock/cylinder_bow_shock.json
 python3 tools/plot_examples.py cylinder_bow_shock
 ```
 

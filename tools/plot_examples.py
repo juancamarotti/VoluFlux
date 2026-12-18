@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Render the figures shown in examples/<name>/README.md.
+"""Render the figures shown in examples/compressible/<name>/README.md.
 
-Run every example first (output goes to examples/<name>/out/), then:
+Run every example first (output goes to examples/compressible/<name>/out/), then:
 
   python3 tools/plot_examples.py            # all examples
   python3 tools/plot_examples.py sod_shock_tube obstacle
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
-EXAMPLES = TOOLS.parent / "examples"
+EXAMPLES = TOOLS.parent / "examples" / "compressible"
 sys.path.insert(0, str(TOOLS))
 from vtu_reader import read_vtu  # noqa: E402
 
@@ -354,4 +354,4 @@ if __name__ == "__main__":
         if n not in ALL:
             sys.exit(f"unknown example {n!r} (expected: {', '.join(ALL)})")
         ALL[n]()
-        print(f"{n}: figures written to examples/{n}/")
+        print(f"{n}: figures written to examples/compressible/{n}/")

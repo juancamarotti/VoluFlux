@@ -27,7 +27,7 @@ of cells make it a 2D run of a 1D problem; the vertical velocity stays below 1e-
 ## Run
 
 ```sh
-./build/cfd_playground run examples/sod_shock_tube/sod_shock_tube.json
+./build/cfd_playground run examples/compressible/sod_shock_tube/sod_shock_tube.json
 python3 tools/plot_examples.py sod_shock_tube
 ```
 

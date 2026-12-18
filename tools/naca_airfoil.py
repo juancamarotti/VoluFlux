@@ -12,7 +12,7 @@ then the lower surface back.
 
 examples:
   naca_airfoil.py --digits 0012 --cut 0.9 --leading-edge 0.8 0.75
-  naca_airfoil.py --digits 2412 --cut 0.9 --leading-edge 0.8 0.75 --into examples/naca0012/naca0012.json
+  naca_airfoil.py --digits 2412 --cut 0.9 --leading-edge 0.8 0.75 --into examples/compressible/naca0012/naca0012.json
 """
 
 import argparse

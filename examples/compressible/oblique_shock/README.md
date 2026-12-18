@@ -45,7 +45,7 @@ transmissive is the natural outflow condition.
 ## Run
 
 ```sh
-./build-rel/cfd_playground run examples/oblique_shock/oblique_shock.json
+./build-rel/cfd_playground run examples/compressible/oblique_shock/oblique_shock.json
 python3 tools/plot_examples.py oblique_shock
 ```
 

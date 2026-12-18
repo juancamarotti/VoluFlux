@@ -84,7 +84,7 @@ p₂/p₁ = 1.7066, ρ₂/ρ₁ = 1.4584, M₂ = 1.6405): the steady state on tw
 behind the shock, must be within 5 % of theory and clearly closer on the finer grid;
 the fitted shock angle must be within 1°. The second-order scheme on the coarser grid
 must halve the first-order pressure error and give β within 0.5°. See
-[examples/oblique_shock](../examples/oblique_shock/README.md) for the full-size case.
+[examples/compressible/oblique_shock](../examples/compressible/oblique_shock/README.md) for the full-size case.
 
 **Bow shock on a cylinder** (Mach 3 from rest through a far-field inflow, upper half
 with a symmetry plane, 10 and 20 cells per radius): the stagnation pressure must be
@@ -93,13 +93,13 @@ within 15 % of the exact pitot value (12.06) and clearly closer on the finer gri
 correlation (+9 % and +13 %). The second-order scheme (with the exact wall
 pressure) on the coarser grid must reduce the stagnation-pressure error to below
 0.7× the first-order one (−6.5 % against −11.3 %). See
-[examples/cylinder_bow_shock](../examples/cylinder_bow_shock/README.md).
+[examples/compressible/cylinder_bow_shock](../examples/compressible/cylinder_bow_shock/README.md).
 
 **Other solver checks**: the worked one-step regression (regular and cut cell), rest
 state preserved to 1e-12 around oblique, grid-aligned and circular solids, mass and
 energy conserved to 1e-14 in a closed box (both for four scheme combinations, with
 and without cell merging), and the global flux balance.
 
-Inspect results: `python3 tools/check_vtu.py examples/obstacle/out/snapshot_000479.vtu`,
+Inspect results: `python3 tools/check_vtu.py examples/compressible/obstacle/out/snapshot_000479.vtu`,
 `python3 tools/plot_vtu.py <file.vtu> pressure.png --field pressure --edges`
 (needs matplotlib), or open `run.pvd` in ParaView.

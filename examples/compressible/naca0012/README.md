@@ -27,7 +27,7 @@ The airfoil polygon (121 vertices) was written into the config by:
 
 ```sh
 python3 tools/naca_airfoil.py --digits 0012 --cut 0.9 --leading-edge 0.8037 0.7513 \
-    --into examples/naca0012/naca0012.json
+    --into examples/compressible/naca0012/naca0012.json
 ```
 
 Any NACA 4-digit profile works (e.g. `--digits 2412`). Keep the base at least about
@@ -36,7 +36,7 @@ Any NACA 4-digit profile works (e.g. `--digits 2412`). Keep the base at least ab
 ## Run
 
 ```sh
-./build-rel/cfd_playground run examples/naca0012/naca0012.json    # use a Release build
+./build-rel/cfd_playground run examples/compressible/naca0012/naca0012.json    # use a Release build
 python3 tools/plot_examples.py naca0012
 ```
 

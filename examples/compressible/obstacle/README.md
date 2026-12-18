@@ -23,7 +23,7 @@ instead of clipping it, so this example uses u = 0.5 (see the main README).
 ## Run
 
 ```sh
-./build/cfd_playground run examples/obstacle/obstacle.json
+./build/cfd_playground run examples/compressible/obstacle/obstacle.json
 python3 tools/plot_examples.py obstacle
 ```
 

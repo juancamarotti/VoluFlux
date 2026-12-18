@@ -18,11 +18,11 @@ would point to an error in the face geometry, the flux or the time stepping.
 ## Run
 
 ```sh
-./build/cfd_playground run examples/uniform/uniform.json
+./build/cfd_playground run examples/compressible/uniform/uniform.json
 python3 tools/plot_examples.py uniform      # figure below
 ```
 
-Output: `examples/uniform/out/` (`run.pvd` for ParaView, `diagnostics.csv`).
+Output: `examples/compressible/uniform/out/` (`run.pvd` for ParaView, `diagnostics.csv`).
 
 ## Result
 

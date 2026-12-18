@@ -38,6 +38,7 @@ add_subdirectory(core)
 add_subdirectory(geometry)
 add_subdirectory(finite_volume)
 add_subdirectory(fluid_dynamics)
+add_subdirectory(incompressible)
 add_subdirectory(io)
 add_subdirectory(cli)
 
@@ -60,7 +61,8 @@ if(DOXYGEN_FOUND)
   doxygen_add_docs(docs ${CMAKE_SOURCE_DIR}/README.md ${CMAKE_SOURCE_DIR}/docs ${CMAKE_SOURCE_DIR}/examples
                    ${CMAKE_SOURCE_DIR}/core/include
                    ${CMAKE_SOURCE_DIR}/geometry/include ${CMAKE_SOURCE_DIR}/finite_volume/include
-                   ${CMAKE_SOURCE_DIR}/fluid_dynamics/include ${CMAKE_SOURCE_DIR}/io/include
+                   ${CMAKE_SOURCE_DIR}/fluid_dynamics/include ${CMAKE_SOURCE_DIR}/incompressible/include
+                   ${CMAKE_SOURCE_DIR}/io/include
                    COMMENT "Generating API documentation")
 endif()
 

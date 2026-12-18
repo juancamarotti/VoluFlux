@@ -24,11 +24,15 @@ fluid_dynamics/include/cfd/fluid/  cfd::fluid — Conserved/Primitive states, id
                                  conversions and admissibility, normal/Rusanov/slip-wall
                                  fluxes, InadmissibleState exception, BoundarySettings,
                                  FluidSolution, CompressibleEulerSolver
+incompressible/include/cfd/incompressible/  cfd::incompressible — incompressible solver
+                                 (projection method; see [incompressible.md](incompressible.md)):
+                                 IncompressibleSolution, WallVelocities, ProjectionGeometry,
+                                 SparseMatrix, conjugate_gradient, PressureProjection
 tests/    CTest executables with a small header-only check harness
 ```
 
 The libraries depend on each other in this order: `core` → `geometry` →
-`finite_volume`; `core` → `fluid_dynamics`; `io` uses both; the `cli` executable ties
+`finite_volume`; `core` → `fluid_dynamics`; `core` → `incompressible`; `io` uses both; the `cli` executable ties
 them together.
 
 ## Model and model parts

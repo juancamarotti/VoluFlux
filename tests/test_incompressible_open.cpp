@@ -132,6 +132,61 @@ void test_sharp_corners() {
     for (CellId id : c.fluid->CellIds()) CHECK(std::isfinite(s.Velocity(id)[0]) && std::isfinite(s.Pressure(id)));
 }
 
+/// @brief 64-sided cylinder of radius `r` at (x, y).
+Polygon cylinder(double x, double y, double r) {
+    Polygon p;
+    for (int k = 0; k < 64; ++k) {
+        const double t = (k + 0.37) * 2.0 * 3.14159265358979323846 / 64;
+        p.push_back({x + r * std::cos(t), y + r * std::sin(t)});
+    }
+    return p;
+}
+
+/// @brief Linear pressure p = ax + by on fluid at rest pushes the solid with
+///        −area·(a, b), exactly (divergence theorem on the polygon).
+void test_solid_force_linear_pressure() {
+    const Polygon c = cylinder(1.013, 0.507, 0.21);
+    Channel m(32, 16, 2.0, 1.0, c, 0.5);
+    const IncompressibleSolver solver(*m.fluid, channel_boundaries(1.0), {});
+    IncompressibleSolution s(*m.fluid);
+    for (CellId id : m.fluid->CellIds()) {
+        const Vec2& x = m.fluid->GetCell(id).Centroid();
+        s.Pressure(id) = 3.0 * x[0] - 2.0 * x[1] + 5.0;
+    }
+    double area = 0.0;
+    for (std::size_t k = 0; k < c.size(); ++k) {
+        const Vec2 &a = c[k], &b = c[(k + 1) % c.size()];
+        area += 0.5 * (a[0] * b[1] - a[1] * b[0]);
+    }
+    const WallForce f = solver.SolidForce(s);
+    CHECK_NEAR(f.pressure[0], -3.0 * area, 1e-10);
+    CHECK_NEAR(f.pressure[1], 2.0 * area, 1e-10);
+    CHECK(f.viscous[0] == 0.0 && f.viscous[1] == 0.0);
+}
+
+/// @brief Schäfer-Turek benchmark 2D-1 (cylinder in a channel, Re = 20, steady)
+///        on a coarse grid, 10 cells per diameter: drag and lift coefficients.
+void test_cylinder_re20() {
+    Channel m(220, 41, 2.2, 0.41, cylinder(0.2, 0.2, 0.05), 0.5);
+    IncompressibleBoundaries b = channel_boundaries(0.0);
+    b.SetInflow("left", [](const Vec2& x, double) { return Vec2{4.0 * 0.3 * x[1] * (0.41 - x[1]) / (0.41 * 0.41), 0.0}; });
+    const IncompressibleSolver solver(*m.fluid, b,
+                                      {.viscosity = 0.001,
+                                       .pressure_tolerance = 1e-8,
+                                       .mass_tolerance = 1e-6,
+                                       .convection = IncompressibleOptions::Convection::Linear,
+                                       .integrator = IncompressibleOptions::TimeIntegrator::SspRk2});
+    IncompressibleSolution s(*m.fluid);
+    solver.Initialize(s);
+    const double dt = 0.0033;
+    while (s.Time() < 2.0) solver.Advance(s, dt);
+    const Vec2 f = solver.SolidForce(s).Total();
+    const double scale = 2.0 / (0.2 * 0.2 * 0.1), cd = scale * f[0], cl = scale * f[1];
+    std::printf("  cylinder Re = 20, 10 cells per diameter, t = 2: Cd = %.3f (reference 5.580), Cl = %.3f (0.011)\n", cd, cl);
+    CHECK_NEAR(cd, 5.58, 0.15);
+    CHECK(std::fabs(cl) < 0.1);
+}
+
 /// @brief A region without outflow keeps the gauge and needs zero net inflow;
 ///        open boundaries are not allowed on the embedded solid.
 void test_invalid_open_boundaries() {
@@ -170,6 +225,8 @@ int main() {
     cfd_test::run("plane Poiseuille flow", test_poiseuille);
     cfd_test::run("outlet pressure level", test_outlet_pressure_level);
     cfd_test::run("sharp corners", test_sharp_corners);
+    cfd_test::run("solid force, linear pressure", test_solid_force_linear_pressure);
+    cfd_test::run("cylinder Re = 20", test_cylinder_re20);
     cfd_test::run("invalid open boundaries", test_invalid_open_boundaries);
     return cfd_test::summary("test_incompressible_open");
 }

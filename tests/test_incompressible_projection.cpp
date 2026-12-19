@@ -183,8 +183,7 @@ void test_manufactured_gradient() {
         }
         prev = e;
     }
-    // Linear pressure: interior cell gradients are exact; wall cells get half
-    // of the wall-normal component (the wall face contributes no gradient).
+    // Linear pressure: cell gradients are exact everywhere, wall cells included.
     Mesh m(8);
     const ProjectionGeometry g(*m.fluid);
     const PressureProjection proj(g);
@@ -193,10 +192,8 @@ void test_manufactured_gradient() {
     std::vector<Vec2> G(g.CellCount());
     proj.CellGradient(p, G);
     for (std::size_t i = 0; i < G.size(); ++i) {
-        const Vec2& c = m.fluid->GetCell(m.fluid->CellIds()[i]).Centroid();
-        const double gx = (c[0] < 0.125 || c[0] > 0.875) ? 1.5 : 3.0, gy = (c[1] < 0.125 || c[1] > 0.875) ? -1.0 : -2.0;
-        CHECK_NEAR(G[i][0], gx, 1e-12);
-        CHECK_NEAR(G[i][1], gy, 1e-12);
+        CHECK_NEAR(G[i][0], 3.0, 1e-12);
+        CHECK_NEAR(G[i][1], -2.0, 1e-12);
     }
 }
 

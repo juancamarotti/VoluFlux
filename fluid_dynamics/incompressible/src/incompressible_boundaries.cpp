@@ -33,6 +33,11 @@ void IncompressibleBoundaries::SetInflow(const std::string& tag, const Vec2& vel
     boundaries_[tag] = {Kind::Inflow, velocity, 0.0, {}};
 }
 
+void IncompressibleBoundaries::SetInflow(const std::string& tag, Profile profile) {
+    if (!profile) throw std::invalid_argument("IncompressibleBoundaries: empty velocity profile for '" + tag + "'");
+    boundaries_[tag] = {Kind::Inflow, {0.0, 0.0}, 0.0, std::move(profile)};
+}
+
 void IncompressibleBoundaries::SetOutflow(const std::string& tag, double pressure) {
     if (!std::isfinite(pressure))
         throw std::invalid_argument("IncompressibleBoundaries: pressure of '" + tag + "' is not finite");

@@ -27,6 +27,10 @@ struct IncompressibleOptions {
     /// Mass check after each step: every cell's net flux |Σ_f A_f q_f| must be
     /// at most this times the largest cell flux magnitude Σ_f A_f |q_f|.
     double mass_tolerance = 1e-8;
+    /// Correct face gradients and face interpolation where the line between the
+    /// cell centroids is skewed to the face (cut and merged cells; no effect on
+    /// regular cells).
+    bool skew_correction = true;
     Convection convection = Convection::Upwind;                    ///< Convection scheme.
     TimeIntegrator integrator = TimeIntegrator::ForwardEuler;      ///< Time integration (Linear needs SspRk2).
 };

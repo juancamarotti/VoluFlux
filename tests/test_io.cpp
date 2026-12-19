@@ -172,6 +172,16 @@ void test_parse_incompressible() {
     CHECK(parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "pressure_tolerance": 1e-8, "max_pressure_iterations": 50})"))
               .incompressible.options.max_pressure_iterations == 50);
     CHECK(parse(kValid).solver_type == io::RunConfig::SolverType::CompressibleEuler);
+    const io::RunConfig par = parse(with(R"("left": "no_slip_wall")",
+                                         R"("left": {"type": "inflow", "profile": "parabolic", "velocity": [2.0, 0.0]})"));
+    const auto& inflow = par.incompressible.boundaries.Get("left");
+    CHECK(inflow.kind == Kind::Inflow);
+    CHECK_NEAR(inflow.VelocityAt({0.0, 0.5}, 0.0)[0], 2.0, 1e-14);
+    CHECK_NEAR(inflow.VelocityAt({0.0, 0.25}, 0.0)[0], 1.5, 1e-14);
+    CHECK_NEAR(inflow.VelocityAt({0.0, 1.0}, 0.0)[0], 0.0, 1e-14);
+    CHECK_THROWS_WITH("boundaries.left.profile: unknown value 'cubic' (expected: uniform, parabolic)",
+                      parse(with(R"("left": "no_slip_wall")",
+                                 R"("left": {"type": "inflow", "profile": "cubic", "velocity": [2.0, 0.0]})")));
     using Options = fluid::incompressible::IncompressibleOptions;
     const io::RunConfig second = parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "convection": "linear", "integrator": "ssp_rk2"})"));
     CHECK(second.incompressible.options.convection == Options::Convection::Linear);

@@ -1,6 +1,7 @@
 #include "cfd/fluid/incompressible/pressure_projection.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -48,6 +49,7 @@ PressureProjection::PressureProjection(const ProjectionGeometry& geometry, doubl
       fixed_(geometry.Faces().size(), false),
       open_(geometry.RegionCount(), false),
       matrix_(0, {}),
+      preconditioner_(matrix_),
       tolerance_(tolerance),
       max_iterations_(max_iterations ? max_iterations : 2 * geometry.CellCount() + 100) {
     if (!(tolerance > 0.0)) throw std::invalid_argument("PressureProjection: tolerance must be positive");
@@ -61,6 +63,7 @@ PressureProjection::PressureProjection(const ProjectionGeometry& geometry, doubl
         open_[geometry.Region()[f.owner]] = true;
     }
     matrix_ = assemble(geometry, fixed_);
+    preconditioner_ = IncompleteCholesky(matrix_);
 }
 
 void PressureProjection::Divergence(std::span<const double> q, std::span<double> div) const {
@@ -102,23 +105,37 @@ void PressureProjection::FaceGradient(std::span<const double> p, std::span<doubl
 
 void PressureProjection::CellGradient(std::span<const double> p, std::span<Vec2> G, bool homogeneous) const {
     const auto& faces = geometry_->Faces();
-    const auto& areas = geometry_->Areas();
-    require_size(G.size(), areas.size(), "gradient array");
-    std::vector<double> g(faces.size());
-    FaceGradient(p, g, homogeneous);
-    std::fill(G.begin(), G.end(), Vec2{0.0, 0.0});
+    const std::size_t n = geometry_->CellCount();
+    require_size(p.size(), n, "cell array");
+    require_size(G.size(), n, "gradient array");
+    std::vector<std::array<double, 3>> m(n, {0.0, 0.0, 0.0});  // weighted normal matrix: xx, xy, yy
+    std::vector<Vec2> rhs(n, Vec2{0.0, 0.0});
+    const auto add = [&](std::size_t i, const Vec2& dx, double dp) {
+        const double w = 1.0 / (dx[0] * dx[0] + dx[1] * dx[1]);
+        m[i][0] += w * dx[0] * dx[0];
+        m[i][1] += w * dx[0] * dx[1];
+        m[i][2] += w * dx[1] * dx[1];
+        rhs[i][0] += w * dx[0] * dp;
+        rhs[i][1] += w * dx[1] * dp;
+    };
     for (std::size_t k = 0; k < faces.size(); ++k) {
         const ProjectionFace& f = faces[k];
-        const double w = f.length * g[k];  // outward gradient of the owner is +g, of the neighbour −g
-        G[f.owner][0] += w * f.from_owner[0];
-        G[f.owner][1] += w * f.from_owner[1];
-        if (f.neighbour == ProjectionFace::kNone) continue;
-        G[f.neighbour][0] -= w * f.from_neighbour[0];
-        G[f.neighbour][1] -= w * f.from_neighbour[1];
+        if (f.neighbour != ProjectionFace::kNone) {
+            const Vec2 dx{f.from_owner[0] - f.from_neighbour[0], f.from_owner[1] - f.from_neighbour[1]};  // x_N − x_O
+            add(f.owner, dx, p[f.neighbour] - p[f.owner]);
+            add(f.neighbour, {-dx[0], -dx[1]}, p[f.owner] - p[f.neighbour]);
+        } else if (fixed_[k]) {
+            add(f.owner, f.from_owner, (homogeneous ? 0.0 : boundary_pressure_[k]) - p[f.owner]);
+        }
     }
-    for (std::size_t i = 0; i < areas.size(); ++i) {
-        G[i][0] /= areas[i];
-        G[i][1] /= areas[i];
+    for (std::size_t i = 0; i < n; ++i) {
+        const double trace = m[i][0] + m[i][2], det = m[i][0] * m[i][2] - m[i][1] * m[i][1];
+        if (det > 1e-6 * trace * trace)
+            G[i] = {(m[i][2] * rhs[i][0] - m[i][1] * rhs[i][1]) / det, (m[i][0] * rhs[i][1] - m[i][1] * rhs[i][0]) / det};
+        else if (trace > 0.0)  // neighbours on one line: gradient along that line
+            G[i] = {rhs[i][0] / trace, rhs[i][1] / trace};
+        else
+            G[i] = {0.0, 0.0};
     }
 }
 
@@ -140,7 +157,7 @@ CgResult PressureProjection::SolvePressure(std::span<const double> rhs, std::spa
         if (!open_[region[i]]) b[i] -= sum[region[i]] / count[region[i]];
 
     std::vector<double> x(p.begin(), p.end());
-    const CgResult r = conjugate_gradient(matrix_, b, x, tolerance_, max_iterations_, reference_norm);
+    const CgResult r = conjugate_gradient(matrix_, b, x, tolerance_, max_iterations_, reference_norm, &preconditioner_);
     if (!r.converged) {
         std::ostringstream s;
         s << "pressure solve did not converge: relative residual " << r.residual << " after " << r.iterations

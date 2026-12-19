@@ -14,6 +14,7 @@ add_library(cfd_fluid_dynamics
   incompressible/src/incompressible_solution.cpp
   incompressible/src/projection_geometry.cpp
   incompressible/src/sparse_matrix.cpp
+  incompressible/src/incomplete_cholesky.cpp
   incompressible/src/conjugate_gradient.cpp
   incompressible/src/pressure_projection.cpp
   incompressible/src/incompressible_solver.cpp

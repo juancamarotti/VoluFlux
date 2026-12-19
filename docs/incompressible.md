@@ -25,16 +25,18 @@ velocity.
 | divergence | `D_i = Σ_f A_f q_f^out` (q^out = ±q_f out of cell i) |
 | face gradient | `g_f = (p_N − p_O)/d_f`, `d_f = (x_N − x_O)·n_f` (projected centroid distance); `(p_out − p_O)/d_f` on outflow faces; 0 on walls and inflows |
 | pressure matrix | `(M p)_i = Σ_f (A_f/d_f)(p_i − p_nb)` over internal faces: symmetric, positive semidefinite |
-| cell gradient | `G_i = (1/V_i) Σ_f A_f (x_f − x_i) g_f^out` |
+| cell gradient | `G_i`: weighted least squares (weights 1/distance²) over the face neighbours and fixed-pressure faces; exact for linear pressure on every cell, wall and cut cells included |
 
 `M = −div·grad` exactly, so the projection `q_f ← q_f − s g_f` with `M p = −D/s`
 (`s = dt/ρ`) leaves every cell with zero net flux, to the solver tolerance. The
-cell gradient is the cell reconstruction of the same face gradients, so the cell
-velocity correction `−s G_i` is consistent with the face correction.
+face velocities are exactly divergence-free after the projection; the cell velocities
+are corrected with the accurate cell gradient and are divergence-free only to
+truncation error (an approximate projection, as usual for collocated schemes).
 
 ## Pressure solve and gauge
 
-`M p = b` is solved by conjugate gradients with a Jacobi preconditioner
+`M p = b` is solved by conjugate gradients with a modified incomplete-Cholesky
+preconditioner (`IncompleteCholesky`)
 (`SparseMatrix`, `conjugate_gradient`). `M` has one constant null vector per
 connected fluid region (cells linked by internal faces, found by
 `ProjectionGeometry`). An outflow face fixes the pressure there: it adds `A_f/d_f` to
@@ -68,7 +70,7 @@ The embedded solid is always a stationary wall. One step of size dt,
    distances; walls keep `u_w·n = 0`.
 3. **Pressure** `M p = −(ρ/dt) D(q*)` by conjugate gradients, with the region gauge.
 4. **Face correction** `q_f = q*_f − s (p_N − p_O)/d_f`.
-5. **Cell correction** `u_i = u*_i − s G_i(p)` (consistent cell gradient).
+5. **Cell correction** `u_i = u*_i − s G_i(p)` (least-squares cell gradient).
 6. **Mass check**: every cell's net flux must be below `mass_tolerance` (1e-8) times
    the largest cell flux magnitude, and all values finite; otherwise `SolverFailure`.
 
@@ -100,23 +102,31 @@ stationary.
 - **Time step:** the convective part of the bound counts twice (each Euler stage of a
   limited linear scheme is bounded for half the upwind step); the viscous part is
   unchanged. Linear convection with forward Euler is rejected (unstable).
-- **No incremental pressure projection:** with explicit viscous terms, carrying the
-  old pressure into the predictor and solving for the increment gives exactly the same
-  face and cell velocities (the old pressure gradient cancels in the update). It only
-  matters with implicit viscosity.
+- **Pressure and time step:** the old pressure is not carried into the predictor
+  (non-incremental method). The steady pressure then depends weakly on dt, and a
+  sudden change of dt disturbs the pressure of that step. The command line therefore
+  spreads the remaining time over equal steps instead of taking one short last step.
 - **Boundary velocities may vary in space and time:**
   `IncompressibleBoundaries::SetWall(tag, profile)` with `profile(x, t)` evaluated at
   face centroids (tangential, checked at t = 0). Used for the Taylor–Green test;
   not yet available in the configuration file.
 
+## Force on the solid (`IncompressibleSolver::SolidForce`)
+
+`F = Σ_walls (p_w n + ρν u_O/d) A`, `n` pointing into the solid: the pressure is the
+cell pressure extrapolated to the wall with the least-squares gradient (exact for
+linear pressure), the viscous part is the wall flux of the scheme. The command line
+writes both parts to `diagnostics.csv` at every step.
+
 ## Geometry checks and limitations
 
-- The two-point gradient is the derivative along the centroid line; it equals the
-  normal derivative only when that line is parallel to the face normal. Regular
-  cells are orthogonal. Cut and merged cells are not: the normal gradient then has
-  an error proportional to the tangential pressure variation, which is not
-  corrected (no non-orthogonal correction yet), so accuracy next to embedded walls is
-  reduced (about first order).
+- **Skewed faces.** The two-point gradient is the derivative along the centroid line.
+  On cut and merged cells that line is not parallel to the face normal and does not
+  cross the face at its centroid. With `IncompressibleOptions::skew_correction`
+  (default) the missing parts are added explicitly from least-squares cell gradients:
+  `(n − Δx/d_f)·∇` for the pressure and viscous face gradients, and the offset to the
+  face centroid for the face velocity. The pressure part uses the latest known
+  pressure, so the matrix stays symmetric. Regular faces are unaffected.
 - `ProjectionGeometry` rejects, with the face and cell IDs, any internal face whose
   projected distance is not positive or whose centroid-line cosine is below a limit
   (default 0.1). Measured cosines: about 0.72–0.77 at worst around a cylinder, with or
@@ -128,10 +138,6 @@ stationary.
   from the centroid to the wall segment is used instead (always positive). The run
   logs how many faces use it (`ProjectionGeometry::SegmentDistanceFaces()`); a
   square obstacle has a few. It only enters the viscous wall flux and the time step.
-- Walls contribute no pressure gradient to the cell reconstruction, so the cell
-  gradient in wall cells keeps only half of the wall-normal component (exact
-  elsewhere for linear pressure). The face velocities, which carry the mass, are not
-  affected.
 
 ## Verification
 
@@ -141,8 +147,9 @@ stationary.
 |---|---|
 | face gradient of sin(2x) cos(3y), n = 16 → 64 | order 2.00 |
 | interior cell gradient, same field | order 2.00 |
+| cell gradient of a linear pressure | exact, wall cells included |
 | Poisson solve with exact solution cos(πx) cos(πy) | order 1.99–2.00 |
-| projection of a non-solenoidal field, 32 × 32 | max divergence 66 → 2e-8 (133 iterations) |
+| projection of a non-solenoidal field, 32 × 32 | max divergence 66 → 5e-8 (33 iterations; 133 with a diagonal preconditioner) |
 | projection around a cylinder, without / with merging | reduction by about 10 orders |
 | two regions separated by a wall | zero mean pressure in each, divergence-free |
 | failures | non-converging solve, permeable wall, invalid sizes, invalid geometry |
@@ -164,9 +171,9 @@ points of v on y = 0.5.
 
 | Grid | t | Max deviation | u_min on x = 0.5 (Ghia −0.2109) | v_max on y = 0.5 (0.1753) | v_min (−0.2453) |
 |---|---|---|---|---|---|
-| 16 × 16 | 15 | 0.103 | −0.1665 | 0.1484 | −0.1956 |
-| 32 × 32 | 15 | 0.023 | −0.1878 | 0.1641 | −0.2231 |
-| 64 × 64 | 20 | 0.011 | −0.1998 | 0.1717 | −0.2380 |
+| 16 × 16 | 15 | 0.104 | −0.1659 | 0.1481 | −0.1952 |
+| 32 × 32 | 15 | 0.023 | −0.1877 | 0.1641 | −0.2232 |
+| 64 × 64 | 20 | 0.011 | −0.1998 | 0.1717 | −0.2381 |
 | 128 × 128 | 25 | 0.0072 | −0.2066 | 0.1756 | −0.2454 |
 
 The 16 and 32 grids run in CTest; first-order upwind convection adds numerical
@@ -186,9 +193,20 @@ viscosity, so coarse grids underpredict the vortex strength.
 
 | Check | First order (upwind, forward Euler) | Second order (linear, SSP-RK2) |
 |---|---|---|
-| Taylor–Green vortex on [0, π]², ν = 0.05, t = 1, walls moving with the exact solution: relative L2 velocity error on 16² / 32² / 64² | 6.1e-2 / 3.2e-2 / 1.6e-2 (order 0.97) | 2.0e-3 / 5.3e-4 / 1.4e-4 (order 1.94) |
-| Lid-driven cavity Re = 100, 32 × 32: largest deviation from Ghia | 0.023 | 0.0074 (u_min −0.2105, Ghia −0.2109) |
+| Taylor–Green vortex on [0, π]², ν = 0.05, t = 1, walls moving with the exact solution: relative L2 velocity error on 16² / 32² / 64² | 6.1e-2 / 3.2e-2 / 1.6e-2 (order 0.97) | 3.9e-3 / 6.6e-4 / 1.4e-4 (order 2.21) |
+| Lid-driven cavity Re = 100, 32 × 32: largest deviation from Ghia | 0.023 | 0.0076 (u at y = 0.4531: −0.2104, Ghia −0.2109) |
 | Fluid at rest around a cylinder (merged cut cells) | stays at rest | stays at rest |
+
+**Cylinder in a channel** (Schäfer & Turek 1996, second order), see the
+[example](../examples/incompressible/cylinder_wake/README.md):
+
+| | 10 cells per diameter | 20 cells per diameter | Reference |
+|---|---|---|---|
+| Re = 20: Cd / Cl | 5.569 / 0.032 | 5.574 / 0.0102 | 5.57–5.59 / 0.0104–0.0110 |
+| Re = 100: max Cd / max Cl / St | 3.252 / 0.904 / 0.304 | 3.221 / 1.056 / 0.302 | 3.22–3.24 / 0.99–1.01 / 0.295–0.305 |
+
+The Re = 20 case runs in CTest on the coarse grid to t = 2 (Cd within 0.15 of 5.58).
+`SolidForce` is also tested with a linear pressure field (exact).
 
 **Command line** (CTest): a 24 × 24 cavity with an embedded cylinder, a cavity with a
 sharp-cornered obstacle, and a channel with inflow, outflow and a square obstacle run
@@ -202,5 +220,6 @@ Each run logs the mesh, the number of fluid regions and the smallest face cosine
 the initial projection (divergence before and after, pressure iterations), the cell
 that limits the first time step, and every `write_every` steps the time, time step,
 pressure iterations and largest divergence. `diagnostics.csv` has one row per step:
-`step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy`.
+`step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy,`
+`pressure_force_x,pressure_force_y,viscous_force_x,viscous_force_y`.
 Snapshots hold `velocity`, `pressure` and `divergence` per cell.

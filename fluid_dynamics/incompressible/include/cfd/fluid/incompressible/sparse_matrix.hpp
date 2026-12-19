@@ -30,6 +30,14 @@ public:
     void Multiply(std::span<const double> x, std::span<double> y) const;
     /// @brief Diagonal entries.
     std::vector<double> Diagonal() const;
+    /// @brief Column indices of the stored entries of `row`, increasing.
+    std::span<const std::size_t> RowColumns(std::size_t row) const {
+        return {columns_.data() + row_start_[row], row_start_[row + 1] - row_start_[row]};
+    }
+    /// @brief Values of the stored entries of `row`, matching RowColumns().
+    std::span<const double> RowValues(std::size_t row) const {
+        return {values_.data() + row_start_[row], row_start_[row + 1] - row_start_[row]};
+    }
     /// @brief Entry (row, column), 0 if not stored.
     double At(std::size_t row, std::size_t column) const;
 

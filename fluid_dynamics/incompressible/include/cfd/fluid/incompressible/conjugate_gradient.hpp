@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <span>
 
+#include "cfd/fluid/incompressible/incomplete_cholesky.hpp"
 #include "cfd/fluid/incompressible/sparse_matrix.hpp"
 
 namespace cfd::fluid::incompressible {
@@ -16,8 +17,7 @@ struct CgResult {
     bool converged;          ///< True if residual ≤ tolerance.
 };
 
-/// @brief Solve A x = b by conjugate gradients with a Jacobi (diagonal)
-///        preconditioner, starting from the given `x`.
+/// @brief Solve A x = b by preconditioned conjugate gradients, starting from the given `x`.
 ///
 /// `A` must be symmetric positive semidefinite with a positive diagonal; for
 /// a singular `A` the right-hand side must lie in its range (the iteration
@@ -30,9 +30,11 @@ struct CgResult {
 /// @param reference_norm Scale of a meaningful right-hand side. When `b` is only
 ///        round-off (an already solved system), a tolerance relative to ‖b‖
 ///        cannot be reached; relative to this scale it is met at once.
+/// @param preconditioner Preconditioner of `A`; null: Jacobi (diagonal).
 /// @throws std::invalid_argument for mismatched sizes, a non-positive
 ///         diagonal entry or a non-positive tolerance.
 CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, std::span<double> x, double tolerance,
-                            std::size_t max_iterations, double reference_norm = 0.0);
+                            std::size_t max_iterations, double reference_norm = 0.0,
+                            const IncompleteCholesky* preconditioner = nullptr);
 
 }  // namespace cfd::fluid::incompressible

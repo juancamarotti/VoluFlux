@@ -33,10 +33,8 @@ struct ProjectionResult {
 ///   symmetric, positive semidefinite, with one constant null vector per
 ///   connected region. It is minus the divergence of the face gradient, so the
 ///   projection `q_f ← q_f − s g_f` with `M p = −D/s` makes every D_i zero;
-/// - cell gradient `G_i = (1/V_i) Σ_f A_f (x_f − x_i) g_f^out`: the cell
-///   reconstruction of the face gradients, so correcting cell velocities with
-///   −s G_i is consistent with the face correction. It is exact for linear
-///   pressure on regular cells away from walls; wall faces contribute 0.
+/// - cell gradient G_i: weighted least squares over the face neighbours (and
+///   fixed-pressure faces), exact for linear pressure on every cell.
 ///
 /// Fixed-pressure (outflow) faces: g_f = (p_b − p_O)/d_f with the boundary
 /// pressure p_b, so M gets A_f/d_f on the owner's diagonal and the right-hand
@@ -116,6 +114,7 @@ private:
     std::vector<bool> fixed_;                 ///< Per face: fixed pressure.
     std::vector<bool> open_;                  ///< Per region: has a fixed-pressure face.
     SparseMatrix matrix_;
+    IncompleteCholesky preconditioner_;
     double tolerance_;
     std::size_t max_iterations_;
 };

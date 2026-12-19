@@ -13,6 +13,7 @@
 #include "cfd/fluid/incompressible/incompressible_solution.hpp"
 #include "cfd/fluid/incompressible/pressure_projection.hpp"
 #include "cfd/fluid/incompressible/projection_geometry.hpp"
+#include "cfd/fluid/incompressible/wall_force.hpp"
 #include "cfd/fluid/incompressible/wall_velocities.hpp"
 
 namespace cfd::fluid::incompressible {
@@ -41,7 +42,7 @@ struct IncompressibleStepResult {
 /// - C. pressure `M p = −(ρ/dt) D(q*)` (PressureProjection: outflow pressure
 ///   fixed, region gauge where no outflow);
 /// - D. faces `q_f = q*_f − s (p_N − p_O)/d_f` (p_N = p_out on outflow faces);
-/// - E. cells `u_i = u*_i − s G_i(p)` with the consistent cell gradient;
+/// - E. cells `u_i = u*_i − s G_i(p)` with the least-squares cell gradient;
 /// - F. mass check in every cell (IncompressibleOptions::mass_tolerance).
 /// The pressure is the full pressure of the step; a connected region without an
 /// outflow is gauged to zero mean. Every step works on copies: a failure leaves
@@ -64,7 +65,7 @@ public:
     /// @brief Set the face velocities from the cell velocities (interpolated;
     ///        walls 0, inflows u_in·n, outflows u_O·n) and project them with a
     ///        pseudo-pressure that is zero on outflows, so the run starts from a discretely
-    ///        divergence-free field; the cell velocities get the consistent
+    ///        divergence-free field; the cell velocities get the matching
     ///        correction and the pressure is reset to 0.
     /// @throws std::invalid_argument if `solution` belongs to another part.
     /// @throws SolverFailure if the pressure solve fails (solution unchanged).
@@ -91,6 +92,13 @@ public:
     /// @brief max_i |D_i|/V_i of the face velocities of `solution`.
     double MaxDivergence(const IncompressibleSolution& solution) const;
 
+    /// @brief Force of the fluid on the embedded solid. The wall pressure is
+    ///        the cell pressure extrapolated to the face centroid with a
+    ///        least-squares gradient over the face neighbours (exact for linear
+    ///        pressure); the viscous stress is the two-point wall flux of the scheme.
+    /// @throws std::invalid_argument if `solution` belongs to another part.
+    WallForce SolidForce(const IncompressibleSolution& solution) const;
+
     /// @brief Checked geometry.
     const ProjectionGeometry& Geometry() const noexcept { return geometry_; }
     /// @brief Pressure operators.
@@ -110,13 +118,22 @@ private:
     /// @brief Predicted face velocities of cell velocities `u` (step B), with
     ///        boundary velocities `ub`.
     std::vector<double> FaceVelocities(std::span<const Vec2> u, std::span<const Vec2> ub) const;
-    /// @brief Limited least-squares gradients of both velocity components.
-    std::vector<std::array<Vec2, 2>> VelocityGradients(std::span<const Vec2> u, std::span<const Vec2> ub) const;
+    /// @brief Least-squares gradients of both velocity components, optionally limited.
+    std::vector<std::array<Vec2, 2>> VelocityGradients(std::span<const Vec2> u, std::span<const Vec2> ub,
+                                                       bool limited) const;
     /// @brief Convection and viscous rates Σ_f fluxes per cell (step A, not divided by V).
     std::vector<Vec2> Rates(std::span<const Vec2> u, std::span<const double> q, std::span<const Vec2> ub) const;
 
     std::vector<IncompressibleBoundaries::Kind> kind_;            ///< Per face (FaceIds() order); internal unused.
     std::vector<IncompressibleBoundaries::Boundary> boundary_;    ///< Per face: its boundary condition.
+    /// @brief Geometry of the skew correction of one internal face.
+    struct SkewFace {
+        std::size_t face;   ///< Dense face index.
+        double weight;      ///< Interpolation weight of the neighbour.
+        Vec2 gradient;      ///< n − (x_N − x_O)/d_f: the part of n the two-point gradient misses.
+        Vec2 offset;        ///< x_f minus the interpolation point on the centroid line.
+    };
+    std::vector<SkewFace> skew_;                                  ///< Internal faces that need a correction.
     std::vector<Vec2> face_centroid_;                             ///< Per face centroid.
 };
 

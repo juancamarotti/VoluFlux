@@ -159,6 +159,26 @@ void parse_compressible(const json& root, RunConfig& cfg) {
 
 }
 
+/// @brief Inflow side: uniform, or a parabola along the side with its peak
+///        `velocity` in the middle and zero at both ends.
+void set_inflow(const json& b, const std::string& path, const std::string& side, RunConfig& cfg) {
+    require_object(b, path, {"type", "velocity", "profile"});
+    const Vec2 peak = vec2(*member(b, path, "velocity"), join(path, "velocity"));
+    auto& boundaries = cfg.incompressible.boundaries;
+    if (!b.contains("profile") || choice(b.at("profile"), join(path, "profile"), {"uniform", "parabolic"}) == 0) {
+        boundaries.SetInflow(side, peak);
+        return;
+    }
+    const std::size_t d = side == "left" || side == "right" ? 1 : 0;  // coordinate along the side
+    const double start = cfg.mesh.origin[d];
+    const double length = d == 1 ? static_cast<double>(cfg.mesh.ny) * cfg.mesh.dy
+                                 : static_cast<double>(cfg.mesh.nx) * cfg.mesh.dx;
+    boundaries.SetInflow(side, [=](const Vec2& x, double) {
+        const double e = (x[d] - start) / length, shape = 4.0 * e * (1.0 - e);
+        return Vec2{peak[0] * shape, peak[1] * shape};
+    });
+}
+
 /// @brief Sections of an `incompressible_navier_stokes` run: solver options,
 ///        initial velocity and wall boundaries.
 void parse_incompressible(const json& root, RunConfig& cfg) {
@@ -217,8 +237,7 @@ void parse_incompressible(const json& root, RunConfig& cfg) {
                 boundaries.SetWall(side, vec2(*member(b, path, "velocity"), join(path, "velocity")));
                 break;
             case 2:
-                require_object(b, path, {"type", "velocity"});
-                boundaries.SetInflow(side, vec2(*member(b, path, "velocity"), join(path, "velocity")));
+                set_inflow(b, path, side, cfg);
                 break;
             default:
                 require_object(b, path, {"type", "pressure"});
@@ -248,11 +267,8 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
 
     const json& solver = *member(root, "", "solver");
     if (!solver.is_object()) fail("solver", "expected an object");
-    if (choice(*member(solver, "solver", "type"), "solver.type",
-               {"compressible_euler", "incompressible_navier_stokes"}) == 0)
-        parse_compressible(root, cfg);
-    else
-        parse_incompressible(root, cfg);
+    const bool compressible = choice(*member(solver, "solver", "type"), "solver.type",
+                                     {"compressible_euler", "incompressible_navier_stokes"}) == 0;
 
     const json& mesh = *member(root, "", "mesh");
     require_object(mesh, "mesh", {"nx", "ny", "dx", "dy", "origin", "merge_threshold"});
@@ -279,6 +295,11 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
             polygon.push_back(vec2(vertices[k], "geometry.vertices[" + std::to_string(k) + "]"));
         cfg.solid = std::move(polygon);
     }
+
+    if (compressible)
+        parse_compressible(root, cfg);
+    else
+        parse_incompressible(root, cfg);  // uses cfg.mesh
 
     const json& time = *member(root, "", "time");
     require_object(time, "time", {"end", "cfl"});

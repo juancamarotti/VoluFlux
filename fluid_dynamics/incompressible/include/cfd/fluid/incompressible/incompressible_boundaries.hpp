@@ -64,6 +64,9 @@ public:
     /// @brief Inflow with prescribed `velocity`.
     /// @throws std::invalid_argument for a non-finite velocity.
     void SetInflow(const std::string& tag, const Vec2& velocity);
+    /// @brief Inflow with velocity `profile(x, t)`, evaluated at the face centroids.
+    /// @throws std::invalid_argument for an empty profile.
+    void SetInflow(const std::string& tag, Profile profile);
     /// @brief Outflow at prescribed `pressure`.
     /// @throws std::invalid_argument for a non-finite pressure.
     void SetOutflow(const std::string& tag, double pressure);

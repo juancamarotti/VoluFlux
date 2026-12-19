@@ -62,7 +62,7 @@ With `"solver": {"type": "incompressible_navier_stokes", ...}` the sections `mes
 |---|---|
 | `solver` | `density` (> 0), `viscosity` (kinematic, ≥ 0); optional `convection`: `upwind` (default) or `linear` (second order, needs `ssp_rk2`); optional `integrator`: `forward_euler` (default) or `ssp_rk2`; optional `pressure_tolerance` (default 1e-10, relative) and `max_pressure_iterations` (default: number of cells). Second order: `"convection": "linear", "integrator": "ssp_rk2"` |
 | `initial` | `{"type": "uniform", "velocity": [u, v]}`; it is projected to be divergence-free before the first step |
-| `boundaries` | `left`, `right`, `bottom`, `top`: `no_slip_wall`; `{"type": "moving_wall", "velocity": [u, v]}` (velocity along the wall; a normal component is rejected); `{"type": "inflow", "velocity": [u, v]}` (prescribed velocity); `outflow` or `{"type": "outflow", "pressure": p}` (prescribed pressure, default 0; velocity leaves with zero gradient). A region without an outflow needs zero net inflow. The solid is a stationary no-slip wall |
+| `boundaries` | `left`, `right`, `bottom`, `top`: `no_slip_wall`; `{"type": "moving_wall", "velocity": [u, v]}` (velocity along the wall; a normal component is rejected); `{"type": "inflow", "velocity": [u, v]}` (prescribed velocity; with `"profile": "parabolic"` a parabola along the side, peak `velocity` in the middle and zero at both ends); `outflow` or `{"type": "outflow", "pressure": p}` (prescribed pressure, default 0; velocity leaves with zero gradient). A region without an outflow needs zero net inflow. The solid is a stationary no-slip wall |
 | `gas` | not allowed |
 
 Example: [examples/incompressible/lid_driven_cavity](../examples/incompressible/lid_driven_cavity/README.md).
@@ -81,7 +81,8 @@ In the output directory:
 - `diagnostics.csv`: `step,time,dt,min_density,min_pressure,total_mass,force_x,force_y`.
   The force is the gas pressure on the solid, `Σ_walls p* n A`, with `n` pointing into
   the solid. Incompressible runs:
-  `step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy`.
+  `step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy,pressure_force_x,pressure_force_y,viscous_force_x,viscous_force_y`
+  (pressure and viscous force on the solid).
 
 ## Tools (Python, `tools/`)
 
@@ -92,6 +93,7 @@ In the output directory:
 | `plot_examples.py` | Figures of the example READMEs (run the examples first) |
 | `naca_airfoil.py` | Writes a NACA 4-digit profile into a config |
 | `plot_airfoil.py` | Fields, surface Cp and Cl/Cd history of an airfoil run |
+| `plot_cylinder.py` | Force coefficients, Strouhal number and figures of the cylinder example |
 | `plot_cavity.py` | Flow and centre-line figures of the lid-driven cavity against Ghia et al. |
 
 The plotting scripts need matplotlib.

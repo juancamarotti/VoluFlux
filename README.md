@@ -22,8 +22,8 @@
 - **Incompressible solver:** the **Navier–Stokes equations** (constant density and
   viscosity), **first or second order**, with a pressure-projection method: explicit time steps, a pressure equation
   solved by conjugate gradients, discrete mass conservation in every cell, no-slip
-  walls that can move tangentially (lid-driven cavity), and inflow and outflow
-  boundaries (channel flow). Validated against Ghia et al.;
+  walls that can move tangentially (lid-driven cavity), inflow and outflow
+  boundaries, and the pressure and viscous force on the solid. Validated against Ghia et al.;
   see [docs/incompressible.md](docs/incompressible.md).
 - Places a **solid of any polygonal shape** (airfoil, ramp, obstacle) in a regular
   grid. Cells cut by the solid follow its exact outline, and very small ones are
@@ -31,7 +31,7 @@
 - Runs from a **JSON file** and writes **ParaView** files plus a CSV log with the force
   on the solid.
 - Is **verified** against exact and reference solutions (shock tube, oblique shock,
-  lid-driven cavity) by tests that run on every push.
+  lid-driven cavity, cylinder drag) by tests that run on every push.
 
 ## Quick start
 
@@ -86,6 +86,7 @@ Each example folder has its config, a README explaining the physics, and figures
 | Example | What it shows |
 |---|---|
 | [lid_driven_cavity](examples/incompressible/lid_driven_cavity/README.md) | Re = 100 cavity: vortex and centre-line velocities against Ghia et al. |
+| [cylinder_wake](examples/incompressible/cylinder_wake/README.md) | Cylinder in a channel: steady wake at Re = 20, vortex shedding at Re = 100, forces against the Schäfer–Turek benchmark |
 
 ## Documentation
 
@@ -97,8 +98,7 @@ Each example folder has its config, a README explaining the physics, and figures
 
 ## Limitations
 
-Compressible: inviscid only. Incompressible: laminar only, explicit time stepping,
-two-point pressure gradients that lose accuracy at cut cells.
+Compressible: inviscid only. Incompressible: laminar only, explicit time stepping.
 Both: one solid polygon, single-threaded. Details in
 [docs/design.md](docs/design.md#known-limitations).
 

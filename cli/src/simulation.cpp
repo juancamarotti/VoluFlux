@@ -1,6 +1,7 @@
 #include "simulation.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
@@ -100,7 +101,8 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
     std::ofstream csv(out / "diagnostics.csv");
     if (!csv) throw std::runtime_error((out / "diagnostics.csv").string() + ": cannot open for writing");
     csv.precision(12);
-    csv << "step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy\n";
+    csv << "step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy,"
+           "pressure_force_x,pressure_force_y,viscous_force_x,viscous_force_y\n";
     const double rho = cfg.incompressible.options.density;
     const auto kinetic_energy = [&] {
         double e = 0.0;
@@ -110,8 +112,12 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
         }
         return e;
     };
-    csv << "0,0,0," << init.iterations << ',' << 0 << ',' << init.max_divergence_after << ',' << kinetic_energy()
-        << '\n';
+    const auto write_force = [&] {
+        const inc::WallForce f = solver.SolidForce(solution);
+        csv << ',' << f.pressure[0] << ',' << f.pressure[1] << ',' << f.viscous[0] << ',' << f.viscous[1] << '\n';
+    };
+    csv << "0,0,0," << init.iterations << ',' << 0 << ',' << init.max_divergence_after << ',' << kinetic_energy();
+    write_force();
 
     std::vector<double> divergence(fluid.CellIds().size());
     std::vector<std::pair<double, std::string>> snapshots;
@@ -133,12 +139,15 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
     std::size_t total_iterations = 0;
     double worst_divergence = 0.0;
     while (end - solution.Time() > 1e-12 * end) {
-        const double dt = std::min(end - solution.Time(), solver.EstimateDt(solution, cfg.cfl));
+        // Equal steps to the end time: a much shorter last step would disturb the pressure.
+        const double remaining = end - solution.Time(), limit = solver.EstimateDt(solution, cfg.cfl);
+        const double dt = remaining < 100.0 * limit ? remaining / std::ceil(remaining / limit) : limit;
         const inc::IncompressibleStepResult r = solver.Advance(solution, dt);
         total_iterations += r.pressure_iterations;
         worst_divergence = std::max(worst_divergence, r.max_divergence);
         csv << solution.Step() << ',' << solution.Time() << ',' << r.dt << ',' << r.pressure_iterations << ','
-            << r.pressure_residual << ',' << r.max_divergence << ',' << kinetic_energy() << '\n';
+            << r.pressure_residual << ',' << r.max_divergence << ',' << kinetic_energy();
+        write_force();
         if (solution.Step() % cfg.output.write_every == 0) {
             write_snapshot();
             last_written = solution.Step();

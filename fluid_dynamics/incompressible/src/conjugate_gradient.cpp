@@ -17,13 +17,19 @@ double dot(std::span<const double> a, std::span<const double> b) {
 }  // namespace
 
 CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, std::span<double> x, double tolerance,
-                            std::size_t max_iterations, double reference_norm) {
+                            std::size_t max_iterations, double reference_norm,
+                            const IncompleteCholesky* preconditioner) {
     const std::size_t n = A.Size();
     if (b.size() != n || x.size() != n) throw std::invalid_argument("conjugate_gradient: size mismatch");
     if (!(tolerance > 0.0)) throw std::invalid_argument("conjugate_gradient: tolerance must be positive");
     const std::vector<double> diag = A.Diagonal();
     for (double d : diag)
         if (!(d > 0.0)) throw std::invalid_argument("conjugate_gradient: non-positive diagonal entry");
+
+    const auto precondition = [&](std::span<const double> residual_vector, std::span<double> out) {
+        if (preconditioner) return preconditioner->Apply(residual_vector, out);
+        for (std::size_t i = 0; i < n; ++i) out[i] = residual_vector[i] / diag[i];
+    };
 
     const double b_norm = std::max(std::sqrt(dot(b, b)), reference_norm);
     if (b_norm == 0.0) {
@@ -35,7 +41,8 @@ CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, st
     for (std::size_t i = 0; i < n; ++i) r[i] = b[i] - r[i];
     double residual = std::sqrt(dot(r, r)) / b_norm;
     if (residual <= tolerance) return {0, residual, true};
-    for (std::size_t i = 0; i < n; ++i) p[i] = z[i] = r[i] / diag[i];
+    precondition(r, z);
+    p = z;
     double rz = dot(r, z);
     for (std::size_t it = 1; it <= max_iterations; ++it) {
         A.Multiply(p, Ap);
@@ -49,7 +56,7 @@ CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, st
         residual = std::sqrt(dot(r, r)) / b_norm;
         if (!std::isfinite(residual)) return {it, residual, false};
         if (residual <= tolerance) return {it, residual, true};
-        for (std::size_t i = 0; i < n; ++i) z[i] = r[i] / diag[i];
+        precondition(r, z);
         const double rz_new = dot(r, z);
         const double beta = rz_new / rz;
         rz = rz_new;

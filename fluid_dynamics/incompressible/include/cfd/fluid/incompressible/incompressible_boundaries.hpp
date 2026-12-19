@@ -2,6 +2,7 @@
 /// @file
 /// @brief Boundary conditions of the incompressible solver, by condition tag.
 
+#include <functional>
 #include <map>
 #include <string>
 
@@ -33,10 +34,18 @@ public:
     };
 
     /// @brief Condition of one tag.
+    /// @brief Velocity as a function of position and time.
+    using Profile = std::function<Vec2(const Vec2& x, double t)>;
+
+    /// @brief Condition of one tag.
     struct Boundary {
         Kind kind = Kind::Wall;    ///< Kind of condition.
-        Vec2 velocity{0.0, 0.0};   ///< Wall or inflow velocity.
+        Vec2 velocity{0.0, 0.0};   ///< Wall or inflow velocity (when `profile` is empty).
         double pressure = 0.0;     ///< Outflow pressure.
+        Profile profile;           ///< Optional wall or inflow velocity u(x, t) at face centroids.
+
+        /// @brief Velocity at face centroid `x` and time `t`.
+        Vec2 VelocityAt(const Vec2& x, double t) const { return profile ? profile(x, t) : velocity; }
     };
 
     /// @brief No boundaries.
@@ -48,6 +57,10 @@ public:
     /// @brief No-slip wall moving with `velocity` (must be tangential).
     /// @throws std::invalid_argument for a non-finite velocity.
     void SetWall(const std::string& tag, const Vec2& velocity);
+    /// @brief No-slip wall moving with `profile(x, t)`, evaluated at the face
+    ///        centroids. It must stay tangential (checked at t = 0), e.g. an
+    ///        exact solution on the domain boundary.
+    void SetWall(const std::string& tag, Profile profile);
     /// @brief Inflow with prescribed `velocity`.
     /// @throws std::invalid_argument for a non-finite velocity.
     void SetInflow(const std::string& tag, const Vec2& velocity);

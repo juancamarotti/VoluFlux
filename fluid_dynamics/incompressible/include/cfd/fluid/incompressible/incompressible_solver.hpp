@@ -2,6 +2,7 @@
 /// @file
 /// @brief Projection solver for the incompressible Navier-Stokes equations.
 
+#include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -104,11 +105,19 @@ private:
     IncompressibleOptions options_;
     ProjectionGeometry geometry_;
     PressureProjection projection_;
-    /// @brief Predicted face velocities of cell velocities `u` (step B).
-    std::vector<double> FaceVelocities(std::span<const Vec2> u) const;
+    /// @brief Wall and inflow velocities at time `t`, per face (0 elsewhere).
+    std::vector<Vec2> BoundaryVelocities(double t) const;
+    /// @brief Predicted face velocities of cell velocities `u` (step B), with
+    ///        boundary velocities `ub`.
+    std::vector<double> FaceVelocities(std::span<const Vec2> u, std::span<const Vec2> ub) const;
+    /// @brief Limited least-squares gradients of both velocity components.
+    std::vector<std::array<Vec2, 2>> VelocityGradients(std::span<const Vec2> u, std::span<const Vec2> ub) const;
+    /// @brief Convection and viscous rates Σ_f fluxes per cell (step A, not divided by V).
+    std::vector<Vec2> Rates(std::span<const Vec2> u, std::span<const double> q, std::span<const Vec2> ub) const;
 
-    std::vector<IncompressibleBoundaries::Kind> kind_;  ///< Per face (FaceIds() order); internal faces unused.
-    std::vector<Vec2> boundary_velocity_;               ///< Per face: wall or inflow velocity.
+    std::vector<IncompressibleBoundaries::Kind> kind_;            ///< Per face (FaceIds() order); internal unused.
+    std::vector<IncompressibleBoundaries::Boundary> boundary_;    ///< Per face: its boundary condition.
+    std::vector<Vec2> face_centroid_;                             ///< Per face centroid.
 };
 
 }  // namespace cfd::fluid::incompressible

@@ -66,3 +66,7 @@ numerical viscosity and slightly weakens the vortex. It shrinks with the grid: t
 largest deviation is 0.103, 0.023, 0.011 and 0.0072 on 16², 32², 64² and 128² cells
 (see [docs/incompressible.md](../../../docs/incompressible.md)). The 16 and 32 grids
 run as part of the test suite.
+
+The second-order scheme (`"convection": "linear", "integrator": "ssp_rk2"` in
+`solver`) removes most of it: on 32 × 32 cells it reaches a largest deviation of
+0.0074, better than this 64 × 64 first-order run, at about twice the cost per step.

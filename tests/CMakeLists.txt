@@ -17,6 +17,7 @@ cfd_add_test(test_euler_solver cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_projection cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_solver cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_open cfd::fluid_dynamics cfd::finite_volume)
+cfd_add_test(test_incompressible_second_order cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_io cfd::io cfd::finite_volume)
 target_compile_definitions(test_io PRIVATE CFD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/io_output")
 

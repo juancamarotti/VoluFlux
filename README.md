@@ -20,7 +20,7 @@
   **Rusanov or HLLC** flux, **first or second order** in space and time, and slip-wall,
   transmissive, far-field and characteristic boundaries.
 - **Incompressible solver:** the **Navier–Stokes equations** (constant density and
-  viscosity) with a pressure-projection method: explicit time steps, a pressure equation
+  viscosity), **first or second order**, with a pressure-projection method: explicit time steps, a pressure equation
   solved by conjugate gradients, discrete mass conservation in every cell, no-slip
   walls that can move tangentially (lid-driven cavity), and inflow and outflow
   boundaries (channel flow). Validated against Ghia et al.;
@@ -97,8 +97,8 @@ Each example folder has its config, a README explaining the physics, and figures
 
 ## Limitations
 
-Compressible: inviscid only. Incompressible: first order in space and time, laminar
-only, two-point pressure gradients that lose accuracy at cut cells.
+Compressible: inviscid only. Incompressible: laminar only, explicit time stepping,
+two-point pressure gradients that lose accuracy at cut cells.
 Both: one solid polygon, single-threaded. Details in
 [docs/design.md](docs/design.md#known-limitations).
 

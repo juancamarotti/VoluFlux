@@ -8,6 +8,17 @@ namespace cfd::fluid::incompressible {
 
 /// @brief Physical and numerical parameters of IncompressibleSolver.
 struct IncompressibleOptions {
+    /// @brief Face values of the convected velocity.
+    enum class Convection {
+        Upwind,  ///< First order: the upwind cell value.
+        Linear   ///< Second order: upwind cell value plus its limited least-squares gradient.
+    };
+    /// @brief Time integration of the predictor-projection step.
+    enum class TimeIntegrator {
+        ForwardEuler,  ///< One predictor and projection per step (first order).
+        SspRk2         ///< Two-stage strong-stability-preserving Runge-Kutta (Heun), two projections per step.
+    };
+
     double density = 1.0;                  ///< ρ (> 0).
     double viscosity = 0.01;               ///< Kinematic viscosity ν (≥ 0).
     double pressure_tolerance = 1e-10;     ///< Relative residual of the pressure solve.
@@ -16,6 +27,8 @@ struct IncompressibleOptions {
     /// Mass check after each step: every cell's net flux |Σ_f A_f q_f| must be
     /// at most this times the largest cell flux magnitude Σ_f A_f |q_f|.
     double mass_tolerance = 1e-8;
+    Convection convection = Convection::Upwind;                    ///< Convection scheme.
+    TimeIntegrator integrator = TimeIntegrator::ForwardEuler;      ///< Time integration (Linear needs SspRk2).
 };
 
 }  // namespace cfd::fluid::incompressible

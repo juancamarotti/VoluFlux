@@ -172,6 +172,15 @@ void test_parse_incompressible() {
     CHECK(parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "pressure_tolerance": 1e-8, "max_pressure_iterations": 50})"))
               .incompressible.options.max_pressure_iterations == 50);
     CHECK(parse(kValid).solver_type == io::RunConfig::SolverType::CompressibleEuler);
+    using Options = fluid::incompressible::IncompressibleOptions;
+    const io::RunConfig second = parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "convection": "linear", "integrator": "ssp_rk2"})"));
+    CHECK(second.incompressible.options.convection == Options::Convection::Linear);
+    CHECK(second.incompressible.options.integrator == Options::TimeIntegrator::SspRk2);
+    CHECK(c.incompressible.options.convection == Options::Convection::Upwind);
+    CHECK_THROWS_WITH("solver.convection: 'linear' needs integrator 'ssp_rk2'",
+                      parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "convection": "linear"})")));
+    CHECK_THROWS_WITH("solver.convection: unknown value 'quick' (expected: upwind, linear)",
+                      parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "convection": "quick"})")));
 
     CHECK_THROWS_WITH("solver.density: missing required entry", parse(with(R"("density": 2.0, )", "")));
     CHECK_THROWS_WITH("solver.viscosity: must not be negative", parse(with("0.05", "-1.0")));

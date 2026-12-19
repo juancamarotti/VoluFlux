@@ -165,7 +165,9 @@ void parse_incompressible(const json& root, RunConfig& cfg) {
     cfg.solver_type = RunConfig::SolverType::IncompressibleNavierStokes;
     if (root.contains("gas")) fail("gas", "only allowed with solver.type 'compressible_euler'");
     const json& solver = root.at("solver");
-    require_object(solver, "solver", {"type", "density", "viscosity", "pressure_tolerance", "max_pressure_iterations"});
+    require_object(solver, "solver",
+                   {"type", "density", "viscosity", "pressure_tolerance", "max_pressure_iterations", "convection",
+                    "integrator"});
     fluid::incompressible::IncompressibleOptions& opt = cfg.incompressible.options;
     opt.density = positive(*member(solver, "solver", "density"), "solver.density");
     opt.viscosity = number(*member(solver, "solver", "viscosity"), "solver.viscosity");
@@ -174,6 +176,17 @@ void parse_incompressible(const json& root, RunConfig& cfg) {
         opt.pressure_tolerance = positive(solver.at("pressure_tolerance"), "solver.pressure_tolerance");
     if (solver.contains("max_pressure_iterations"))
         opt.max_pressure_iterations = count(solver.at("max_pressure_iterations"), "solver.max_pressure_iterations");
+    using Options = fluid::incompressible::IncompressibleOptions;
+    if (solver.contains("convection"))
+        opt.convection = choice(solver.at("convection"), "solver.convection", {"upwind", "linear"}) == 0
+                             ? Options::Convection::Upwind
+                             : Options::Convection::Linear;
+    if (solver.contains("integrator"))
+        opt.integrator = choice(solver.at("integrator"), "solver.integrator", {"forward_euler", "ssp_rk2"}) == 0
+                             ? Options::TimeIntegrator::ForwardEuler
+                             : Options::TimeIntegrator::SspRk2;
+    if (opt.convection == Options::Convection::Linear && opt.integrator != Options::TimeIntegrator::SspRk2)
+        fail("solver.convection", "'linear' needs integrator 'ssp_rk2' (forward Euler is unstable with it)");
 
     const json& init = *member(root, "", "initial");
     require_object(init, "initial", {"type", "velocity"});

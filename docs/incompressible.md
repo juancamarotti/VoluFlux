@@ -86,6 +86,29 @@ advection and viscosity and is dominated by small cut cells: around a cylinder o
 tag, finite velocities and pressures, wall velocities tangential on every face (walls are impermeable), embedded walls
 stationary.
 
+## Second order (`convection: linear`, `integrator: ssp_rk2`)
+
+- **Convection:** the face value is the upwind cell value plus its velocity gradient
+  times the centroid-to-face vector. Gradients are weighted least squares (weights
+  1/|Δx|²) over the face neighbours and the wall and inflow values at boundary face
+  centroids, limited per component with Barth–Jespersen so no face value leaves the
+  range of the neighbours. Degenerate stencils fall back to first order.
+- **Time:** two-stage SSP-RK2 (Heun). Stage 1 is the forward-Euler step above with
+  its projection (s = dt/ρ); stage 2 forms ½uⁿ + ½(u¹ + dt L(u¹)) and projects it with
+  s = dt/(2ρ), so the pressure is the physical pressure of the step. Two pressure
+  solves per step. Boundary velocities are evaluated at the stage times.
+- **Time step:** the convective part of the bound counts twice (each Euler stage of a
+  limited linear scheme is bounded for half the upwind step); the viscous part is
+  unchanged. Linear convection with forward Euler is rejected (unstable).
+- **No incremental pressure projection:** with explicit viscous terms, carrying the
+  old pressure into the predictor and solving for the increment gives exactly the same
+  face and cell velocities (the old pressure gradient cancels in the update). It only
+  matters with implicit viscosity.
+- **Boundary velocities may vary in space and time:**
+  `IncompressibleBoundaries::SetWall(tag, profile)` with `profile(x, t)` evaluated at
+  face centroids (tangential, checked at t = 0). Used for the Taylor–Green test;
+  not yet available in the configuration file.
+
 ## Geometry checks and limitations
 
 - The two-point gradient is the derivative along the centroid line; it equals the
@@ -158,6 +181,14 @@ viscosity, so coarse grids underpredict the vortex strength.
 | outlet pressure raised by 2.5 | pressure shifts by 2.5 everywhere, velocity unchanged |
 | square obstacle with corners between grid lines | 4 faces use the segment distance; runs divergence-free |
 | invalid | inflow into a closed region, open boundary on the solid, non-finite values |
+
+`tests/test_incompressible_second_order.cpp`:
+
+| Check | First order (upwind, forward Euler) | Second order (linear, SSP-RK2) |
+|---|---|---|
+| Taylor–Green vortex on [0, π]², ν = 0.05, t = 1, walls moving with the exact solution: relative L2 velocity error on 16² / 32² / 64² | 6.1e-2 / 3.2e-2 / 1.6e-2 (order 0.97) | 2.0e-3 / 5.3e-4 / 1.4e-4 (order 1.94) |
+| Lid-driven cavity Re = 100, 32 × 32: largest deviation from Ghia | 0.023 | 0.0074 (u_min −0.2105, Ghia −0.2109) |
+| Fluid at rest around a cylinder (merged cut cells) | stays at rest | stays at rest |
 
 **Command line** (CTest): a 24 × 24 cavity with an embedded cylinder, a cavity with a
 sharp-cornered obstacle, and a channel with inflow, outflow and a square obstacle run

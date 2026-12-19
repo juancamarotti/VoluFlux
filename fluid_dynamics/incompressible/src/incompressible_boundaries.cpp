@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace cfd::fluid::incompressible {
 namespace {
@@ -19,18 +20,23 @@ IncompressibleBoundaries::IncompressibleBoundaries(const WallVelocities& walls) 
 
 void IncompressibleBoundaries::SetWall(const std::string& tag, const Vec2& velocity) {
     require_finite(tag, velocity);
-    boundaries_[tag] = {Kind::Wall, velocity, 0.0};
+    boundaries_[tag] = {Kind::Wall, velocity, 0.0, {}};
+}
+
+void IncompressibleBoundaries::SetWall(const std::string& tag, Profile profile) {
+    if (!profile) throw std::invalid_argument("IncompressibleBoundaries: empty velocity profile for '" + tag + "'");
+    boundaries_[tag] = {Kind::Wall, {0.0, 0.0}, 0.0, std::move(profile)};
 }
 
 void IncompressibleBoundaries::SetInflow(const std::string& tag, const Vec2& velocity) {
     require_finite(tag, velocity);
-    boundaries_[tag] = {Kind::Inflow, velocity, 0.0};
+    boundaries_[tag] = {Kind::Inflow, velocity, 0.0, {}};
 }
 
 void IncompressibleBoundaries::SetOutflow(const std::string& tag, double pressure) {
     if (!std::isfinite(pressure))
         throw std::invalid_argument("IncompressibleBoundaries: pressure of '" + tag + "' is not finite");
-    boundaries_[tag] = {Kind::Outflow, {0.0, 0.0}, pressure};
+    boundaries_[tag] = {Kind::Outflow, {0.0, 0.0}, pressure, {}};
 }
 
 const IncompressibleBoundaries::Boundary& IncompressibleBoundaries::Get(const std::string& tag) const {

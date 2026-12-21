@@ -18,11 +18,17 @@ struct IncompressibleOptions {
         ForwardEuler,  ///< One predictor and projection per step (first order).
         SspRk2         ///< Two-stage strong-stability-preserving Runge-Kutta (Heun), two projections per step.
     };
+    /// @brief Preconditioner of the conjugate-gradient pressure solve.
+    enum class PressurePreconditioner {
+        Multigrid,          ///< AlgebraicMultigrid: iterations nearly independent of the grid size.
+        IncompleteCholesky  ///< IncompleteCholesky: cheaper iterations, but more of them on finer grids.
+    };
 
     double density = 1.0;                  ///< ρ (> 0).
     double viscosity = 0.01;               ///< Kinematic viscosity ν (≥ 0).
     double pressure_tolerance = 1e-10;     ///< Relative residual of the pressure solve.
     std::size_t max_pressure_iterations = 0;  ///< Conjugate-gradient limit (0: 2 × cells + 100).
+    PressurePreconditioner preconditioner = PressurePreconditioner::Multigrid;  ///< Pressure preconditioner.
     double min_cosine = 0.1;               ///< Geometry check, see ProjectionGeometry.
     /// Mass check after each step: every cell's net flux |Σ_f A_f q_f| must be
     /// at most this times the largest cell flux magnitude Σ_f A_f |q_f|.

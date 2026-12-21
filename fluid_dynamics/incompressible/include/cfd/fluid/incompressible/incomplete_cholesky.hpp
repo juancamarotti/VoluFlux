@@ -6,6 +6,7 @@
 #include <span>
 #include <vector>
 
+#include "cfd/fluid/incompressible/preconditioner.hpp"
 #include "cfd/fluid/incompressible/sparse_matrix.hpp"
 
 namespace cfd::fluid::incompressible {
@@ -17,14 +18,14 @@ namespace cfd::fluid::incompressible {
 /// Cholesky, relaxation 0.97): the dropped fill-in is moved to the diagonal,
 /// which removes most of the smooth error that makes plain conjugate gradients
 /// slow on fine grids. Works for singular (pure Neumann) matrices too.
-class IncompleteCholesky {
+class IncompleteCholesky : public Preconditioner {
 public:
     /// @brief Factorise `A` (symmetric, positive diagonal, non-positive off-diagonal entries).
     /// @throws std::invalid_argument for a non-positive diagonal entry.
     explicit IncompleteCholesky(const SparseMatrix& A);
 
     /// @brief z = P⁻¹ r. `r` and `z` must have the size of A.
-    void Apply(std::span<const double> r, std::span<double> z) const;
+    void Apply(std::span<const double> r, std::span<double> z) const override;
 
 private:
     /// @brief One off-diagonal entry.

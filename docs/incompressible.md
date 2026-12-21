@@ -35,9 +35,26 @@ truncation error (an approximate projection, as usual for collocated schemes).
 
 ## Pressure solve and gauge
 
-`M p = b` is solved by conjugate gradients with a modified incomplete-Cholesky
-preconditioner (`IncompleteCholesky`)
-(`SparseMatrix`, `conjugate_gradient`). `M` has one constant null vector per
+`M p = b` is solved by conjugate gradients (`SparseMatrix`, `conjugate_gradient`),
+preconditioned by one V-cycle of algebraic multigrid (`AlgebraicMultigrid`, default) or
+by a modified incomplete Cholesky factorisation (`IncompleteCholesky`,
+`"preconditioner": "incomplete_cholesky"`).
+
+The multigrid levels are built from `M` alone (smoothed aggregation), so cut and merged
+cells need no coarse mesh: strongly connected cells are grouped into aggregates, the
+interpolation is the piecewise constant one smoothed by a damped Jacobi step, and the
+coarse matrix is `Pᵀ M P`. A second-degree Chebyshev polynomial smooths each level; the
+coarsest one (at most 100 unknowns) is solved directly. Iterations to a relative residual
+of 1e-10 on a unit square with a circular hole (from a zero initial guess):
+
+| Grid | 64² | 128² | 256² | 512² |
+|---|---|---|---|---|
+| multigrid | 12 | 14 | 16 | 17 |
+| incomplete Cholesky | 61 | 107 | 199 | 380 |
+
+On 512² the multigrid solve is about 8 times faster (one core).
+
+ `M` has one constant null vector per
 connected fluid region (cells linked by internal faces, found by
 `ProjectionGeometry`). An outflow face fixes the pressure there: it adds `A_f/d_f` to
 the owner's diagonal and `A_f p_out/d_f` to the right-hand side, so a region with an

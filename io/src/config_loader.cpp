@@ -186,8 +186,8 @@ void parse_incompressible(const json& root, RunConfig& cfg) {
     if (root.contains("gas")) fail("gas", "only allowed with solver.type 'compressible_euler'");
     const json& solver = root.at("solver");
     require_object(solver, "solver",
-                   {"type", "density", "viscosity", "pressure_tolerance", "max_pressure_iterations", "convection",
-                    "integrator"});
+                   {"type", "density", "viscosity", "pressure_tolerance", "max_pressure_iterations", "preconditioner",
+                    "convection", "integrator"});
     fluid::incompressible::IncompressibleOptions& opt = cfg.incompressible.options;
     opt.density = positive(*member(solver, "solver", "density"), "solver.density");
     opt.viscosity = number(*member(solver, "solver", "viscosity"), "solver.viscosity");
@@ -197,6 +197,11 @@ void parse_incompressible(const json& root, RunConfig& cfg) {
     if (solver.contains("max_pressure_iterations"))
         opt.max_pressure_iterations = count(solver.at("max_pressure_iterations"), "solver.max_pressure_iterations");
     using Options = fluid::incompressible::IncompressibleOptions;
+    if (solver.contains("preconditioner"))
+        opt.preconditioner =
+            choice(solver.at("preconditioner"), "solver.preconditioner", {"multigrid", "incomplete_cholesky"}) == 0
+                ? Options::PressurePreconditioner::Multigrid
+                : Options::PressurePreconditioner::IncompleteCholesky;
     if (solver.contains("convection"))
         opt.convection = choice(solver.at("convection"), "solver.convection", {"upwind", "linear"}) == 0
                              ? Options::Convection::Upwind

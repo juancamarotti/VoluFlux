@@ -3,11 +3,14 @@
 /// @brief Discrete divergence, two-point pressure Laplacian and projection.
 
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <vector>
 
 #include "cfd/core/types.hpp"
 #include "cfd/fluid/incompressible/conjugate_gradient.hpp"
+#include "cfd/fluid/incompressible/incompressible_options.hpp"
+#include "cfd/fluid/incompressible/preconditioner.hpp"
 #include "cfd/fluid/incompressible/projection_geometry.hpp"
 #include "cfd/fluid/incompressible/sparse_matrix.hpp"
 
@@ -51,10 +54,13 @@ public:
     /// @param max_iterations Conjugate-gradient limit (0: 2 × cells + 100).
     /// @param boundary_pressure Per face (`FaceIds()` order): the fixed pressure
     ///        of an outflow face, NaN elsewhere. Empty: no fixed-pressure faces.
+    /// @param preconditioner Preconditioner of the pressure solve.
     /// @throws std::invalid_argument for a non-positive tolerance or a
     ///         boundary_pressure of the wrong size or on an internal face.
     explicit PressureProjection(const ProjectionGeometry& geometry, double tolerance = 1e-10,
-                                std::size_t max_iterations = 0, std::vector<double> boundary_pressure = {});
+                                std::size_t max_iterations = 0, std::vector<double> boundary_pressure = {},
+                                IncompressibleOptions::PressurePreconditioner preconditioner =
+                                    IncompressibleOptions::PressurePreconditioner::Multigrid);
 
     /// @brief Divergence per unit area, (1/V_i) Σ_f A_f q_f^out, of face velocities `q`.
     void Divergence(std::span<const double> q, std::span<double> div) const;
@@ -114,7 +120,7 @@ private:
     std::vector<bool> fixed_;                 ///< Per face: fixed pressure.
     std::vector<bool> open_;                  ///< Per region: has a fixed-pressure face.
     SparseMatrix matrix_;
-    IncompleteCholesky preconditioner_;
+    std::unique_ptr<const Preconditioner> preconditioner_;
     double tolerance_;
     std::size_t max_iterations_;
 };

@@ -60,7 +60,7 @@ With `"solver": {"type": "incompressible_navier_stokes", ...}` the sections `mes
 
 | Key | Meaning |
 |---|---|
-| `solver` | `density` (> 0), `viscosity` (kinematic, ≥ 0); optional `convection`: `upwind` (default) or `linear` (second order, needs `ssp_rk2`); optional `integrator`: `forward_euler` (default) or `ssp_rk2`; optional `pressure_tolerance` (default 1e-10, relative) and `max_pressure_iterations` (default: number of cells). Second order: `"convection": "linear", "integrator": "ssp_rk2"` |
+| `solver` | `density` (> 0), `viscosity` (kinematic, ≥ 0); optional `convection`: `upwind` (default) or `linear` (second order, needs `ssp_rk2`); optional `integrator`: `forward_euler` (default) or `ssp_rk2`; optional `pressure_tolerance` (default 1e-10, relative) and `max_pressure_iterations` (default: 2 × cells + 100); optional `preconditioner` of the pressure solve: `multigrid` (default) or `incomplete_cholesky`. Second order: `"convection": "linear", "integrator": "ssp_rk2"` |
 | `initial` | `{"type": "uniform", "velocity": [u, v]}`; it is projected to be divergence-free before the first step |
 | `boundaries` | `left`, `right`, `bottom`, `top`: `no_slip_wall`; `{"type": "moving_wall", "velocity": [u, v]}` (velocity along the wall; a normal component is rejected); `{"type": "inflow", "velocity": [u, v]}` (prescribed velocity; with `"profile": "parabolic"` a parabola along the side, peak `velocity` in the middle and zero at both ends); `outflow` or `{"type": "outflow", "pressure": p}` (prescribed pressure, default 0; velocity leaves with zero gradient). A region without an outflow needs zero net inflow. The solid is a stationary no-slip wall |
 | `gas` | not allowed |

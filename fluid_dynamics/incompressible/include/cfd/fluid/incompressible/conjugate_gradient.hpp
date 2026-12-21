@@ -1,11 +1,11 @@
 #pragma once
 /// @file
-/// @brief Jacobi-preconditioned conjugate gradients.
+/// @brief Preconditioned conjugate gradients.
 
 #include <cstddef>
 #include <span>
 
-#include "cfd/fluid/incompressible/incomplete_cholesky.hpp"
+#include "cfd/fluid/incompressible/preconditioner.hpp"
 #include "cfd/fluid/incompressible/sparse_matrix.hpp"
 
 namespace cfd::fluid::incompressible {
@@ -35,6 +35,6 @@ struct CgResult {
 ///         diagonal entry or a non-positive tolerance.
 CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, std::span<double> x, double tolerance,
                             std::size_t max_iterations, double reference_norm = 0.0,
-                            const IncompleteCholesky* preconditioner = nullptr);
+                            const Preconditioner* preconditioner = nullptr);
 
 }  // namespace cfd::fluid::incompressible

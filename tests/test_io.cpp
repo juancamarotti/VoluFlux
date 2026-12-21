@@ -171,6 +171,12 @@ void test_parse_incompressible() {
     CHECK(c.cfl == 0.5 && c.output.write_every == 10);
     CHECK(parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "pressure_tolerance": 1e-8, "max_pressure_iterations": 50})"))
               .incompressible.options.max_pressure_iterations == 50);
+    using Pre = fluid::incompressible::IncompressibleOptions::PressurePreconditioner;
+    CHECK(c.incompressible.options.preconditioner == Pre::Multigrid);
+    CHECK(parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "preconditioner": "incomplete_cholesky"})"))
+              .incompressible.options.preconditioner == Pre::IncompleteCholesky);
+    CHECK_THROWS_WITH("solver.preconditioner: unknown value 'jacobi'",
+                      parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "preconditioner": "jacobi"})")));
     CHECK(parse(kValid).solver_type == io::RunConfig::SolverType::CompressibleEuler);
     const io::RunConfig par = parse(with(R"("left": "no_slip_wall")",
                                          R"("left": {"type": "inflow", "profile": "parabolic", "velocity": [2.0, 0.0]})"));

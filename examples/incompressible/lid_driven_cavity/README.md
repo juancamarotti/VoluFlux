@@ -20,12 +20,12 @@ number is Re = UL/ν = 100.
 | Fluid | ρ = 1, ν = 0.01 |
 | Initial state | at rest |
 | Boundaries | left, right, bottom: `no_slip_wall`; top: `moving_wall` with velocity (1, 0) |
-| Time | t = 0 → 20, CFL 0.5 (10620 steps, about 9 s in Release). The kinetic energy stops changing after t ≈ 15 |
+| Time | t = 0 → 20, CFL 0.5 (10620 steps, about 7 s in Release). The kinetic energy stops changing after t ≈ 15 |
 
 Each step moves the velocity forward explicitly (upwind convection, viscous fluxes),
 then solves a pressure equation that removes the divergence, so the velocity on the
 cell faces conserves mass exactly in every cell (largest divergence in the run
-8.6e-8). The pressure solve needs about 10 conjugate-gradient
+1.0e-7). The pressure solve needs about 2 conjugate-gradient
 iterations per step on average.
 
 ## Run

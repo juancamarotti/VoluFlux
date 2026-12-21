@@ -1,9 +1,10 @@
 #pragma once
 /// @file
-/// @brief Square sparse matrix in compressed-row storage.
+/// @brief Sparse matrix in compressed-row storage.
 
 #include <cstddef>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace cfd::fluid::incompressible {
@@ -15,20 +16,30 @@ struct Triplet {
     double value;        ///< Value (duplicates are summed).
 };
 
-/// @brief Square sparse matrix in compressed-row (CSR) storage.
+/// @brief Sparse matrix in compressed-row (CSR) storage.
 class SparseMatrix {
 public:
     /// @brief `n x n` matrix from triplets; duplicate entries are summed.
     /// @throws std::invalid_argument for an index out of range.
-    SparseMatrix(std::size_t n, std::vector<Triplet> triplets);
+    SparseMatrix(std::size_t n, std::vector<Triplet> triplets) : SparseMatrix(n, n, std::move(triplets)) {}
+    /// @brief `rows x columns` matrix from triplets; duplicate entries are summed.
+    /// @throws std::invalid_argument for an index out of range.
+    SparseMatrix(std::size_t rows, std::size_t columns, std::vector<Triplet> triplets);
 
-    /// @brief Number of rows (= columns).
+    /// @brief Number of rows (= columns of a square matrix).
     std::size_t Size() const noexcept { return row_start_.size() - 1; }
+    /// @brief Number of columns.
+    std::size_t ColumnCount() const noexcept { return column_count_; }
     /// @brief Number of stored entries.
     std::size_t NonZeros() const noexcept { return values_.size(); }
-    /// @brief y = A x. `x` and `y` must have Size() entries and not overlap.
+    /// @brief y = A x. `x` has ColumnCount() and `y` Size() entries; they must not overlap.
     void Multiply(std::span<const double> x, std::span<double> y) const;
-    /// @brief Diagonal entries.
+    /// @brief Aᵀ.
+    SparseMatrix Transposed() const;
+    /// @brief The product A B.
+    /// @throws std::invalid_argument if the sizes do not match.
+    SparseMatrix Times(const SparseMatrix& B) const;
+    /// @brief Diagonal entries of a square matrix.
     std::vector<double> Diagonal() const;
     /// @brief Column indices of the stored entries of `row`, increasing.
     std::span<const std::size_t> RowColumns(std::size_t row) const {
@@ -42,6 +53,7 @@ public:
     double At(std::size_t row, std::size_t column) const;
 
 private:
+    std::size_t column_count_;
     std::vector<std::size_t> row_start_, columns_;
     std::vector<double> values_;
 };

@@ -47,7 +47,7 @@ IncompressibleSolver::IncompressibleSolver(const ModelPart& fluid, const Incompr
       options_(options),
       geometry_(fluid, options.min_cosine),
       projection_(geometry_, options.pressure_tolerance, options.max_pressure_iterations,
-                  outflow_pressures(fluid, boundaries)) {
+                  outflow_pressures(fluid, boundaries), options.preconditioner) {
     if (!(options.density > 0.0) || !std::isfinite(options.density))
         throw std::invalid_argument("IncompressibleSolver: density must be positive and finite");
     if (!(options.viscosity >= 0.0) || !std::isfinite(options.viscosity))

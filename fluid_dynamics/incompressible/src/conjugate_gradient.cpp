@@ -18,7 +18,7 @@ double dot(std::span<const double> a, std::span<const double> b) {
 
 CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, std::span<double> x, double tolerance,
                             std::size_t max_iterations, double reference_norm,
-                            const IncompleteCholesky* preconditioner) {
+                            const Preconditioner* preconditioner) {
     const std::size_t n = A.Size();
     if (b.size() != n || x.size() != n) throw std::invalid_argument("conjugate_gradient: size mismatch");
     if (!(tolerance > 0.0)) throw std::invalid_argument("conjugate_gradient: tolerance must be positive");

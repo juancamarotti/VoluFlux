@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "cfd/fluid/incompressible/algebraic_multigrid.hpp"
+#include "cfd/fluid/incompressible/incomplete_cholesky.hpp"
 #include "cfd/fluid/incompressible/solver_failure.hpp"
 
 namespace cfd::fluid::incompressible {
@@ -41,7 +43,8 @@ void require_size(std::size_t got, std::size_t want, const char* what) {
 }  // namespace
 
 PressureProjection::PressureProjection(const ProjectionGeometry& geometry, double tolerance,
-                                       std::size_t max_iterations, std::vector<double> boundary_pressure)
+                                       std::size_t max_iterations, std::vector<double> boundary_pressure,
+                                       IncompressibleOptions::PressurePreconditioner preconditioner)
     : geometry_(&geometry),
       boundary_pressure_(boundary_pressure.empty()
                              ? std::vector<double>(geometry.Faces().size(), std::numeric_limits<double>::quiet_NaN())
@@ -49,7 +52,6 @@ PressureProjection::PressureProjection(const ProjectionGeometry& geometry, doubl
       fixed_(geometry.Faces().size(), false),
       open_(geometry.RegionCount(), false),
       matrix_(0, {}),
-      preconditioner_(matrix_),
       tolerance_(tolerance),
       max_iterations_(max_iterations ? max_iterations : 2 * geometry.CellCount() + 100) {
     if (!(tolerance > 0.0)) throw std::invalid_argument("PressureProjection: tolerance must be positive");
@@ -63,7 +65,10 @@ PressureProjection::PressureProjection(const ProjectionGeometry& geometry, doubl
         open_[geometry.Region()[f.owner]] = true;
     }
     matrix_ = assemble(geometry, fixed_);
-    preconditioner_ = IncompleteCholesky(matrix_);
+    if (preconditioner == IncompressibleOptions::PressurePreconditioner::Multigrid)
+        preconditioner_ = std::make_unique<AlgebraicMultigrid>(matrix_);
+    else
+        preconditioner_ = std::make_unique<IncompleteCholesky>(matrix_);
 }
 
 void PressureProjection::Divergence(std::span<const double> q, std::span<double> div) const {
@@ -157,7 +162,7 @@ CgResult PressureProjection::SolvePressure(std::span<const double> rhs, std::spa
         if (!open_[region[i]]) b[i] -= sum[region[i]] / count[region[i]];
 
     std::vector<double> x(p.begin(), p.end());
-    const CgResult r = conjugate_gradient(matrix_, b, x, tolerance_, max_iterations_, reference_norm, &preconditioner_);
+    const CgResult r = conjugate_gradient(matrix_, b, x, tolerance_, max_iterations_, reference_norm, preconditioner_.get());
     if (!r.converged) {
         std::ostringstream s;
         s << "pressure solve did not converge: relative residual " << r.residual << " after " << r.iterations

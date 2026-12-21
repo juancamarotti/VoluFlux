@@ -12,8 +12,10 @@
 #include "cfd/core/face_field.hpp"
 #include "cfd/core/model.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
+#include "cfd/fluid/incompressible/algebraic_multigrid.hpp"
 #include "cfd/fluid/incompressible/conjugate_gradient.hpp"
 #include "cfd/fluid/incompressible/incompressible_solution.hpp"
+#include "cfd/fluid/incompressible/incomplete_cholesky.hpp"
 #include "cfd/fluid/incompressible/pressure_projection.hpp"
 #include "cfd/fluid/incompressible/projection_geometry.hpp"
 #include "cfd/fluid/incompressible/solver_failure.hpp"
@@ -97,6 +99,98 @@ void test_sparse_and_cg() {
     CHECK_THROWS_WITH("out of range", SparseMatrix(2, {{2, 0, 1.0}}));
     std::vector<double> one{1.0}, zero{0.0};
     CHECK_THROWS_WITH("non-positive diagonal", conjugate_gradient(SparseMatrix(1, {{0, 0, 0.0}}), one, zero, 1e-8, 5));
+}
+
+void test_sparse_products() {
+    const SparseMatrix A(2, 3, {{0, 0, 1.0}, {0, 2, 2.0}, {1, 1, 3.0}});
+    const SparseMatrix T = A.Transposed();
+    CHECK(T.Size() == 3 && T.ColumnCount() == 2 && T.At(2, 0) == 2.0 && T.At(1, 1) == 3.0 && T.At(0, 1) == 0.0);
+    const SparseMatrix S = A.Times(T);  // [[5, 0], [0, 9]]
+    CHECK(S.Size() == 2 && S.ColumnCount() == 2 && S.At(0, 0) == 5.0 && S.At(1, 1) == 9.0 && S.At(0, 1) == 0.0);
+    CHECK_THROWS_WITH("size mismatch", A.Times(A));
+}
+
+/// @brief Right-hand side without structure, with zero sum.
+std::vector<double> rough_rhs(std::size_t n) {
+    std::vector<double> b(n);
+    double sum = 0.0;
+    for (std::size_t i = 0; i < n; ++i) sum += b[i] = std::sin(0.37 * static_cast<double>(i * i % 1009));
+    for (double& v : b) v -= sum / static_cast<double>(n);
+    return b;
+}
+
+void test_multigrid() {
+    // Iterations nearly independent of the grid, on cut-cell meshes with a pure Neumann matrix.
+    std::size_t coarse_iterations = 0;
+    for (const std::size_t n : {32u, 64u, 128u}) {
+        Mesh m(n, circle(0.4, 0.5, 0.15, 60), 0.5);
+        const ProjectionGeometry g(*m.fluid);
+        const PressureProjection proj(g);
+        const SparseMatrix& A = proj.Matrix();
+        const AlgebraicMultigrid mg(A);
+        const IncompleteCholesky ic(A);
+        const std::vector<double> b = rough_rhs(A.Size());
+        std::vector<double> x(A.Size(), 0.0), y(A.Size(), 0.0);
+        const CgResult r = conjugate_gradient(A, b, x, 1e-11, 1000, 0.0, &mg);
+        const CgResult s = conjugate_gradient(A, b, y, 1e-11, 1000, 0.0, &ic);
+        std::printf("Multigrid, n = %3zu: %zu levels, complexity %.2f, %zu iterations (incomplete Cholesky %zu)\n", n,
+                    mg.Levels(), mg.OperatorComplexity(), r.iterations, s.iterations);
+        CHECK(r.converged && s.converged && r.iterations <= 22 && mg.Levels() >= 2 && mg.OperatorComplexity() < 1.6);
+        if (coarse_iterations == 0) coarse_iterations = r.iterations;
+        CHECK(r.iterations <= coarse_iterations + 6);
+        // The same solution up to a constant.
+        double worst = 0.0, size = 0.0;
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            worst = std::max(worst, std::fabs((x[i] - x[0]) - (y[i] - y[0])));
+            size = std::max(size, std::fabs(x[i] - x[0]));
+        }
+        CHECK(worst < 1e-7 * size);
+        // The cycle is symmetric and positive: u·P⁻¹v = v·P⁻¹u, b·P⁻¹b > 0.
+        std::vector<double> v(b.rbegin(), b.rend()), Pb(b.size()), Pv(b.size());
+        mg.Apply(b, Pb);
+        mg.Apply(v, Pv);
+        double bPv = 0.0, vPb = 0.0, bPb = 0.0;
+        for (std::size_t i = 0; i < b.size(); ++i) {
+            bPv += b[i] * Pv[i];
+            vPb += v[i] * Pb[i];
+            bPb += b[i] * Pb[i];
+        }
+        CHECK(bPb > 0.0 && std::fabs(bPv - vPb) < 1e-10 * bPb);
+    }
+}
+
+void test_multigrid_special_matrices() {
+    // Two separate singular chains and 300 unknowns without connections.
+    const std::size_t chain = 200, n = 2 * chain + 300;
+    std::vector<Triplet> t;
+    for (std::size_t c = 0; c < 2; ++c)
+        for (std::size_t i = c * chain; i + 1 < (c + 1) * chain; ++i) {
+            t.push_back({i, i, 1.0});
+            t.push_back({i + 1, i + 1, 1.0});
+            t.push_back({i, i + 1, -1.0});
+            t.push_back({i + 1, i, -1.0});
+        }
+    for (std::size_t i = 2 * chain; i < n; ++i) t.push_back({i, i, 2.0});
+    const SparseMatrix A(n, std::move(t));
+    std::vector<double> b(n, 1.0), x(n, 0.0), Ax(n);
+    for (std::size_t i = 0; i < 2 * chain; ++i) b[i] = i % chain < chain / 2 ? 1.0 : -1.0;  // zero sum on each chain
+    const AlgebraicMultigrid mg(A);
+    CHECK(mg.Levels() >= 2);
+    CHECK(conjugate_gradient(A, b, x, 1e-10, 100, 0.0, &mg).converged);
+    A.Multiply(x, Ax);
+    for (std::size_t i = 0; i < n; ++i) CHECK_NEAR(Ax[i], b[i], 1e-8);
+    // No connections at all, too large for the direct solve: smoother only.
+    std::vector<Triplet> d;
+    for (std::size_t i = 0; i < 1500; ++i) d.push_back({i, i, 1.0 + static_cast<double>(i)});
+    const SparseMatrix D(1500, std::move(d));
+    const AlgebraicMultigrid diagonal(D);
+    std::vector<double> ones(1500, 1.0), y(1500, 0.0);
+    CHECK(diagonal.Levels() == 1);
+    CHECK(conjugate_gradient(D, ones, y, 1e-12, 5, 0.0, &diagonal).converged);
+    CHECK_NEAR(y[3], 0.25, 1e-12);
+    CHECK_THROWS_WITH("non-positive diagonal", AlgebraicMultigrid(SparseMatrix(1, {{0, 0, 0.0}})));
+    std::vector<double> wrong(3);
+    CHECK_THROWS_WITH("size mismatch", mg.Apply(b, wrong));
 }
 
 void test_geometry() {
@@ -310,6 +404,9 @@ void test_failures() {
 int main() {
     cfd_test::run("face field, solution, wall velocities", test_face_field_and_solution);
     cfd_test::run("sparse matrix and conjugate gradients", test_sparse_and_cg);
+    cfd_test::run("sparse products", test_sparse_products);
+    cfd_test::run("multigrid", test_multigrid);
+    cfd_test::run("multigrid, special matrices", test_multigrid_special_matrices);
     cfd_test::run("projection geometry", test_geometry);
     cfd_test::run("manufactured gradient", test_manufactured_gradient);
     cfd_test::run("manufactured Poisson", test_manufactured_poisson);

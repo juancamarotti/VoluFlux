@@ -21,7 +21,7 @@
   transmissive, far-field and characteristic boundaries.
 - **Incompressible solver:** the **Navier–Stokes equations** (constant density and
   viscosity), **first or second order**, with a pressure-projection method: explicit time steps, a pressure equation
-  solved by conjugate gradients, discrete mass conservation in every cell, no-slip
+  solved by multigrid-preconditioned conjugate gradients, discrete mass conservation in every cell, no-slip
   walls that can move tangentially (lid-driven cavity), inflow and outflow
   boundaries, and the pressure and viscous force on the solid. Validated against Ghia et al.;
   see [docs/incompressible.md](docs/incompressible.md).

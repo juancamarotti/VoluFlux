@@ -91,6 +91,7 @@ Each example folder has its config, a README explaining the physics, and figures
 
 ## Documentation
 
+- [Graphical interface](gui/README.md): set up, run and view a case in a window
 - [Usage](docs/usage.md): build options, command line, configuration keys, output files, tools
 - [Design](docs/design.md): code layout, mesh and solver, limitations, deviations from the spec
 - [Verification](docs/verification.md): what the tests check and the accuracy results

@@ -52,10 +52,12 @@ class Snapshot:
         """squares[i, j]: the cell in each grid square, -1 in the solid."""
         low = np.minimum.reduceat(self.corners, self.starts)
         high = np.maximum.reduceat(self.corners, self.starts)
-        self.size = np.median((high - low)[self.fields["cell_kind"] == 0], axis=0)
-        self.origin = self.points.min(axis=0)
-        first = np.rint((low - self.origin) / self.size - 0.499).astype(int).clip(0)
-        last = np.maximum(np.rint((high - self.origin) / self.size + 0.499).astype(int), first + 1)
+        regular = self.fields["cell_kind"] == 0  # these touch grid lines on all sides
+        self.lines = [self.grid_lines(np.r_[low[regular, a], high[regular, a]]) for a in (0, 1)]
+        tiny = [1e-6 * np.diff(lines).min() for lines in self.lines]
+        first = np.column_stack([np.searchsorted(self.lines[a], low[:, a] + tiny[a], "right") - 1 for a in (0, 1)]).clip(0)
+        last = np.column_stack([np.searchsorted(self.lines[a], high[:, a] - tiny[a]) for a in (0, 1)])
+        last = np.maximum(last, first + 1)
         self.squares = np.full(last.max(axis=0), -1)
         many = (last - first).prod(axis=1) > 1  # merged cells cover several squares
         for i in np.argsort(self.fields["fluid_fraction"]):  # the fullest cell keeps a shared square
@@ -63,6 +65,12 @@ class Snapshot:
                 self.squares[first[i, 0]:last[i, 0], first[i, 1]:last[i, 1]] = i
         self.squares[first[~many, 0], first[~many, 1]] = np.flatnonzero(~many)
         self.first = first
+
+    @staticmethod
+    def grid_lines(values):
+        """The different values, apart from rounding."""
+        values = np.unique(values)
+        return values[np.r_[True, np.diff(values) > 1e-9 * (values[-1] - values[0])]]
 
     # ---- quantities ------------------------------------------------------------------
 
@@ -96,7 +104,9 @@ class Snapshot:
         """Differences between neighbouring grid squares (a picture, not a precise wall value)."""
         grid = self.on_squares(values)
         # Mean of the differences to both sides; one of them where the other is solid.
-        difference = np.diff(grid, axis=axis) / self.size[axis]
+        centres = 0.5 * (self.lines[axis][1:] + self.lines[axis][:-1])
+        distance = np.diff(centres)[:, None] if axis == 0 else np.diff(centres)
+        difference = np.diff(grid, axis=axis) / distance
         gap = np.full([1 if a == axis else n for a, n in enumerate(grid.shape)], np.nan)
         both = np.stack([np.concatenate([gap, difference], axis), np.concatenate([difference, gap], axis)])
         known = ~np.isnan(both)
@@ -107,13 +117,13 @@ class Snapshot:
 
     def cell_at(self, x, y):
         """The cell that contains a point, or -1 in the solid and outside the domain."""
-        i, j = np.floor((np.array([x, y]) - self.origin) / self.size).astype(int)
+        i, j = (int(np.searchsorted(lines, v, "right")) - 1 for lines, v in zip(self.lines, (x, y)))
         if not (0 <= i < self.squares.shape[0] and 0 <= j < self.squares.shape[1]):
             return -1
         around = self.squares[max(i - 1, 0):i + 2, max(j - 1, 0):j + 2].ravel()
         for cell in dict.fromkeys([self.squares[i, j], *around]):  # its own square first
             if cell >= 0 and Outline(self.corners[self.starts[cell]:self.ends[cell]]).contains_point(
-                    (x, y), radius=1e-9 * self.size[0]):
+                    (x, y), radius=1e-9 * (self.lines[0][-1] - self.lines[0][0])):
                 return cell
             if cell >= 0 and cell == self.squares[i, j] and self.fields["cell_kind"][cell] == 0 \
                     and self.fields["fluid_fraction"][cell] < 1 + 1e-9:
@@ -128,7 +138,9 @@ class Snapshot:
         return steps * np.hypot(*np.subtract(end, start)), np.where(cells >= 0, values[cells], np.nan)
 
     def flow_grid(self):
-        """x, y, u, v on the regular grid, for streamlines."""
-        x, y = (self.origin[a] + (np.arange(self.squares.shape[a]) + 0.5) * self.size[a] for a in (0, 1))
-        u, v = (np.ma.masked_invalid(self.on_squares(self.fields["velocity"][:, a]).T) for a in (0, 1))
+        """x, y, u, v at equal distances, which matplotlib needs for streamlines."""
+        x, y = (lines[0] + (np.arange(len(lines) - 1) + 0.5) * (lines[-1] - lines[0]) / (len(lines) - 1)
+                for lines in self.lines)
+        i, j = (np.searchsorted(lines, points, "right") - 1 for lines, points in zip(self.lines, (x, y)))
+        u, v = (np.ma.masked_invalid(self.on_squares(self.fields["velocity"][:, a])[np.ix_(i, j)].T) for a in (0, 1))
         return x, y, u, v

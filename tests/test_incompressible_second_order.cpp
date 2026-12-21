@@ -3,6 +3,7 @@
 // accuracy, both schemes), lid-driven cavity against Ghia et al., fluid at rest
 // around a cylinder, and option checks.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -12,6 +13,7 @@
 #include "cfd/core/model.hpp"
 #include "cfd/fluid/incompressible/incompressible_solver.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
+#include "cfd/fv/stretched_axis.hpp"
 #include "test_support.hpp"
 
 using namespace cfd;
@@ -28,11 +30,10 @@ struct Box {
     ModelPart* fluid;
     fv::GridCellMap map;
     Box(std::size_t n, double size, const std::optional<Polygon>& solid = std::nullopt, double merge = 0.0)
-        : fluid(&model.CreateModelPart("Fluid")),
-          map(fv::CutCellBuilder(fv::CartesianGrid{n, n, size / static_cast<double>(n), size / static_cast<double>(n),
-                                                   {0.0, 0.0}},
-                                 merge)
-                  .Build(*fluid, solid)) {}
+        : Box(fv::CartesianGrid{n, n, size / static_cast<double>(n), size / static_cast<double>(n), {0.0, 0.0}}, solid,
+              merge) {}
+    explicit Box(const fv::CartesianGrid& grid, const std::optional<Polygon>& solid = std::nullopt, double merge = 0.0)
+        : fluid(&model.CreateModelPart("Fluid")), map(fv::CutCellBuilder(grid, merge).Build(*fluid, solid)) {}
 };
 
 Options second_order(double nu) {
@@ -54,13 +55,13 @@ void run(const IncompressibleSolver& solver, IncompressibleSolution& s, double t
 /// @brief Taylor-Green vortex u = (sin x cos y, −cos x sin y) e^{−2νt} on
 ///        [0, π]², whose boundary velocity is tangential: walls moving with the
 ///        exact solution. Relative L2 velocity error at t = 1.
-double taylor_green_error(std::size_t n, const Options& options) {
+double taylor_green_error(const fv::CartesianGrid& grid, const Options& options) {
     const double nu = options.viscosity;
     const auto exact = [nu](const Vec2& x, double t) {
         const double f = std::exp(-2.0 * nu * t);
         return Vec2{std::sin(x[0]) * std::cos(x[1]) * f, -std::cos(x[0]) * std::sin(x[1]) * f};
     };
-    Box b(n, kPi);
+    Box b(grid);
     IncompressibleBoundaries walls;
     for (const char* side : {"left", "right", "bottom", "top"}) walls.SetWall(side, exact);
     const IncompressibleSolver solver(*b.fluid, walls, options);
@@ -77,14 +78,40 @@ double taylor_green_error(std::size_t n, const Options& options) {
     return std::sqrt(err / norm);
 }
 
+fv::CartesianGrid uniform(std::size_t n) {
+    const double h = kPi / static_cast<double>(n);
+    return {n, n, h, h, {0.0, 0.0}};
+}
+
+/// @brief Taylor-Green vortex on grids stretched towards all walls and towards
+///        an inner interval; every spacing is halved from one grid to the next.
+void test_taylor_green_stretched() {
+    double e[3];
+    std::size_t n[3];
+    for (int k = 0; k < 3; ++k) {
+        const double f = std::pow(0.5, k);
+        const auto lines = [f](std::vector<std::array<double, 2>> fine) {
+            return fv::StretchedAxis{0.0, kPi, 0.12 * f, std::pow(1.25, f), 0.4 * f, std::move(fine)}.Lines();
+        };
+        const fv::CartesianGrid grid(lines({{0.0, 0.0}, {kPi, kPi}}), lines({{0.0, 0.0}, {1.8, 2.1}}));
+        n[k] = grid.Nx() * grid.Ny();
+        e[k] = taylor_green_error(grid, second_order(0.05));
+    }
+    const double o1 = std::log2(e[0] / e[1]), o2 = std::log2(e[1] / e[2]);
+    std::printf("  Taylor-Green on stretched grids (%zu / %zu / %zu squares, growth 1.25 on the first): "
+                "%.3e %.3e %.3e (order %.2f, %.2f)\n",
+                n[0], n[1], n[2], e[0], e[1], e[2], o1, o2);
+    CHECK(o2 > 1.8);
+}
+
 void test_taylor_green_order() {
     const double nu = 0.05;
     const Options first{.viscosity = nu};
     double e1[3], e2[3];
     const std::size_t grids[3] = {16, 32, 64};
     for (int k = 0; k < 3; ++k) {
-        e1[k] = taylor_green_error(grids[k], first);
-        e2[k] = taylor_green_error(grids[k], second_order(nu));
+        e1[k] = taylor_green_error(uniform(grids[k]), first);
+        e2[k] = taylor_green_error(uniform(grids[k]), second_order(nu));
     }
     const double o1 = std::log2(e1[1] / e1[2]), o2 = std::log2(e2[1] / e2[2]);
     std::printf("  Taylor-Green, nu = %.2f, t = 1, relative L2 error on 16 / 32 / 64:\n"
@@ -181,6 +208,7 @@ void test_options() {
 
 int main() {
     cfd_test::run("Taylor-Green order", test_taylor_green_order);
+    cfd_test::run("Taylor-Green on stretched grids", test_taylor_green_stretched);
     cfd_test::run("cavity, second order", test_cavity_second_order);
     cfd_test::run("rest, second order", test_rest);
     cfd_test::run("options", test_options);

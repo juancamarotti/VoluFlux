@@ -6,6 +6,10 @@ makes its own, stricter checks; these are hints for a person.
 
 import math
 
+import numpy as np
+
+from grid import grid_lines, is_stretched
+
 GAS = "compressible_euler"
 SIDES = ("left", "right", "bottom", "top")
 
@@ -13,8 +17,18 @@ SIDES = ("left", "right", "bottom", "top")
 def domain(config):
     """x0, y0, x1, y1 of the grid."""
     mesh = config["mesh"]
+    if is_stretched(mesh):
+        return mesh["x"]["from"], mesh["y"]["from"], mesh["x"]["to"], mesh["y"]["to"]
     x0, y0 = mesh["origin"]
     return x0, y0, x0 + mesh["nx"] * mesh["dx"], y0 + mesh["ny"] * mesh["dy"]
+
+
+def smallest_square(config):
+    """Smallest dx and smallest dy."""
+    mesh = config["mesh"]
+    if is_stretched(mesh):
+        return tuple(float(np.diff(lines).min()) for lines in grid_lines(mesh))
+    return mesh["dx"], mesh["dy"]
 
 
 def solid_box(config):
@@ -75,8 +89,8 @@ def reynolds_number(config):
 
 def estimated_steps(config):
     """Steps to the end time on uncut squares; cut cells and faster flow need more."""
-    mesh, solver = config["mesh"], config["solver"]
-    dx, dy = mesh["dx"], mesh["dy"]
+    solver = config["solver"]
+    dx, dy = smallest_square(config)
     if solver["type"] == GAS:
         states = [config["boundaries"].get("farfield"), config["initial"].get("left"), config["initial"].get("right")]
         if config["initial"]["type"] == "uniform":
@@ -121,8 +135,13 @@ def expectation(config):
 def facts(config):
     """Short lines about the case."""
     x0, y0, x1, y1 = domain(config)
-    mesh = config["mesh"]
-    lines = [f"Domain {x1 - x0:.4g} × {y1 - y0:.4g}, {mesh['nx'] * mesh['ny']:,} squares"]
+    xs, ys = grid_lines(config["mesh"])
+    squares = (len(xs) - 1) * (len(ys) - 1)
+    lines = [f"Domain {x1 - x0:.4g} × {y1 - y0:.4g}, {squares:,} squares"]
+    if is_stretched(config["mesh"]):
+        dx, dy = smallest_square(config)
+        equal = (x1 - x0) / dx * (y1 - y0) / dy
+        lines[0] += f" ({len(xs) - 1} × {len(ys) - 1}; {equal / squares:.2g} times fewer than equal squares this small)"
     _, speed, length = reference(config)
     if config["solver"]["type"] == GAS:
         mach = mach_number(config)
@@ -142,13 +161,16 @@ def facts(config):
 
 
 def cells_across(config, box):
+    if is_stretched(config["mesh"]):
+        xs, ys = grid_lines(config["mesh"])
+        return int(min(((xs > box[0]) & (xs < box[2])).sum(), ((ys > box[1]) & (ys < box[3])).sum()))
     return min((box[2] - box[0]) / config["mesh"]["dx"], (box[3] - box[1]) / config["mesh"]["dy"])
 
 
 def warnings(config):
     """Likely mistakes, most serious first."""
     found = []
-    solver, boundaries, mesh = config["solver"], config["boundaries"], config["mesh"]
+    solver, boundaries = config["solver"], config["boundaries"]
     kinds = {side: kind(boundaries[side]) for side in SIDES}
     box, (x0, y0, x1, y1) = solid_box(config), domain(config)
     _, speed, length = reference(config)
@@ -157,7 +179,7 @@ def warnings(config):
             found.append("The solid is outside the domain.")
         elif cells_across(config, box) < 8:
             found.append("Fewer than 8 squares across the solid: its shape and force will be rough. Use a finer grid.")
-        if mesh["merge_threshold"] == 0:
+        if config["mesh"]["merge_threshold"] == 0:
             found.append("Cell merging is off: tiny cells at the solid can make the time step very small "
                          "(Advanced: merge cells smaller than 0.5).")
     if solver["type"] == GAS:
@@ -184,9 +206,9 @@ def warnings(config):
         if speed == 0:
             found.append("Nothing moves: set an inflow, a moving wall or an initial velocity.")
         reynolds = reynolds_number(config)
-        if speed > 0 and math.isfinite(reynolds) and length / math.sqrt(reynolds) < max(mesh["dx"], mesh["dy"]):
-            found.append("The layer of slow fluid at the walls is thinner than a square: use a finer grid "
-                         "or a lower Reynolds number.")
+        if speed > 0 and math.isfinite(reynolds) and length / math.sqrt(reynolds) < max(smallest_square(config)):
+            found.append("The layer of slow fluid at the walls is thinner than a square: use a finer or "
+                         "stretched grid, or a lower Reynolds number.")
     steps = estimated_steps(config)
     if math.isfinite(steps):
         pictures = steps / config["output"]["write_every"]

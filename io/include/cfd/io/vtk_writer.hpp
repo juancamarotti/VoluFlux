@@ -11,6 +11,7 @@
 #include "cfd/core/model_part.hpp"
 #include "cfd/fluid/compressible/fluid_solution.hpp"
 #include "cfd/fluid/incompressible/incompressible_solution.hpp"
+#include "cfd/fv/cartesian_grid.hpp"
 
 namespace cfd::io {
 
@@ -18,17 +19,17 @@ namespace cfd::io {
 ///
 /// One polygon per fluid cell, using the clipped fluid polygon; points have a
 /// zero z coordinate. Cell data: `density`, `velocity` (3 components, z = 0),
-/// `pressure`, `total_energy_density` (ρE), `fluid_fraction` κ = V / `square_area`,
+/// `pressure`, `total_energy_density` (ρE), `fluid_fraction` κ (area / square area),
 /// `cell_id` and `cell_kind` (0 regular, 1 cut).
 /// @param file Output path; parent directories must exist.
 /// @param fluid Root model part of the solution.
 /// @param solution Admissible solution bound to `fluid`.
 /// @param gamma Ratio of specific heats.
-/// @param square_area Background square area `dx · dy`, for κ.
+/// @param grid Background grid of `fluid`, for κ.
 /// @throws std::runtime_error if the file cannot be written.
 /// @throws fluid::compressible::InadmissibleState if a state is inadmissible.
 void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const fluid::compressible::FluidSolution& solution,
-               double gamma, double square_area);
+               double gamma, const fv::CartesianGrid& grid);
 
 /// @brief Write one incompressible snapshot as a VTK XML unstructured grid:
 ///        cell polygons with velocity, pressure, divergence (per unit area,
@@ -37,11 +38,11 @@ void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const 
 /// @param fluid Fluid model part.
 /// @param solution Velocity and pressure on `fluid`.
 /// @param divergence Divergence per cell, in `fluid.CellIds()` order.
-/// @param square_area Area of a full grid square (for the fluid fraction).
+/// @param grid Background grid of `fluid` (for the fluid fraction).
 /// @throws std::runtime_error if the file cannot be written.
 void write_vtu(const std::filesystem::path& file, const ModelPart& fluid,
                const fluid::incompressible::IncompressibleSolution& solution, std::span<const double> divergence,
-               double square_area);
+               const fv::CartesianGrid& grid);
 
 /// @brief Write a `.pvd` time collection referencing `.vtu` snapshots.
 /// @param file Output path.

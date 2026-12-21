@@ -11,6 +11,8 @@ from pathlib import Path
 from matplotlib.backends.qt_compat import QtCore, QtWidgets
 
 import case_checks
+from grid import grid_lines
+from grid_editor import GridEditor
 from sketch import Sketch
 from solid_editor import SolidEditor
 from widgets import CaseError, Choice, GasState, Number, Side, Velocity, row
@@ -35,14 +37,14 @@ TIPS = {
     "Save a picture every": "Time steps between two pictures in the Results tab.",
     "Kinematic viscosity ν": "Speed × length / viscosity is the Reynolds number, which decides how the flow looks.",
     "Heat capacity ratio γ": "1.4 for air.",
-    "Number of squares": "More squares show finer details. Twice as many in x and y takes about 8 times longer.",
-    "Size of a square": "Domain size = number of squares × size of a square.",
+    "Grid": "More squares show finer details. Twice as many in x and y takes about 8 times longer.\n"
+            "A stretched grid has small squares only where they are needed.",
     "Wall pressure": "Pressure on the solid. The exact one is more accurate, above all with linear reconstruction.",
     "Pressure solver": "Changes the speed only. Multigrid is much faster on fine grids.",
     "Merge cells smaller than": "Tiny cut cells are joined to a neighbour, so they do not slow down the run.",
     "Type": "Two states: a shock tube, with a jump between the left and the right.",
 }
-ADVANCED = ("Wall pressure", "Pressure solver", "Lower-left corner", "Merge cells smaller than")
+ADVANCED = ("Wall pressure", "Pressure solver", "Merge cells smaller than")
 
 
 class CaseTab(QtWidgets.QWidget):
@@ -81,11 +83,9 @@ class CaseTab(QtWidgets.QWidget):
         self.gamma = Number("Gamma", 1.4)
         self.density, self.viscosity = Number("Density", 1.0), Number("Viscosity", 0.01)
 
-        self.nx, self.ny, self.write_every = (QtWidgets.QSpinBox() for _ in range(3))
-        for box in (self.nx, self.ny, self.write_every):
-            box.setRange(1, 10_000_000)
-        self.dx, self.dy = Number("Square width dx", 0.01), Number("Square height dy", 0.01)
-        self.x0, self.y0 = Number("Origin x"), Number("Origin y")
+        self.write_every = QtWidgets.QSpinBox()
+        self.write_every.setRange(1, 10_000_000)
+        self.grid = GridEditor()
         self.merge = Number("Merge threshold", 0.5)
         self.solid = SolidEditor()
 
@@ -111,9 +111,7 @@ class CaseTab(QtWidgets.QWidget):
             ("Fluid", [("Heat capacity ratio γ", self.gamma, GAS), ("Density ρ", self.density, LIQUID),
                        ("Kinematic viscosity ν", self.viscosity, LIQUID)]),
             ("Domain and grid", [
-                ("Number of squares", row("x", self.nx, "y", self.ny), None),
-                ("Size of a square", row("dx", self.dx, "dy", self.dy), None),
-                ("Lower-left corner", row("x", self.x0, "y", self.y0), None),
+                ("Grid", self.grid, None),
                 ("Merge cells smaller than", row(self.merge, "of a square"), None)]),
             ("Solid", [(None, self.solid, None)]),
             ("Boundaries", [(side.capitalize(), self.sides[side], None) for side in SIDES]
@@ -184,6 +182,7 @@ class CaseTab(QtWidgets.QWidget):
             widget.changed.connect(self.redraw.start)
         self.solid.changed.connect(self.redraw.start)
         self.solid.shape.changed.connect(self.shape_chosen)
+        self.grid.suggestion_wanted.connect(self.suggest_grid)
         self.advanced.toggled.connect(self.update_form)
         self.draw_button.toggled.connect(self.draw_polygon)
         self.sketch.solid_moved.connect(self.solid.move)
@@ -212,6 +211,7 @@ class CaseTab(QtWidgets.QWidget):
             visible = visible and (self.advanced.isChecked() or label.text() not in ADVANCED)
             label.setVisible(visible)
             widget.setVisible(visible)
+        self.grid.show_inputs(self.advanced.isChecked())
         # The linear schemes are unstable with forward Euler; the solver rejects that pair.
         if self.second_order():
             self.integrator.set("ssp_rk2")
@@ -230,8 +230,7 @@ class CaseTab(QtWidgets.QWidget):
         """The config described by the form. Raises CaseError for a bad entry."""
         solver = {"type": self.solver.value(), **self.extra}
         config = {"schema_version": 1, "application": "fluid_dynamics", "solver": solver,
-                  "mesh": {"nx": self.nx.value(), "ny": self.ny.value(), "dx": self.dx.value(), "dy": self.dy.value(),
-                           "origin": [self.x0.value(), self.y0.value()], "merge_threshold": self.merge.value()},
+                  "mesh": {**self.grid.value(), "merge_threshold": self.merge.value()},
                   "geometry": self.solid.value()}
         boundaries = {side: widget.value() for side, widget in self.sides.items()}
         if solver["type"] == GAS:
@@ -293,11 +292,8 @@ class CaseTab(QtWidgets.QWidget):
         self.extra = solver  # what is left, for example pressure_tolerance
         for side, widget in self.sides.items():
             widget.set(config["boundaries"][side])
-        self.nx.setValue(mesh["nx"])
-        self.ny.setValue(mesh["ny"])
-        for number, value in ((self.dx, mesh["dx"]), (self.dy, mesh["dy"]), (self.x0, mesh["origin"][0]),
-                              (self.y0, mesh["origin"][1]), (self.merge, mesh.get("merge_threshold", 0.0)),
-                              (self.end, config["time"]["end"]), (self.cfl, config["time"].get("cfl", 0.4))):
+        self.grid.set(mesh)
+        for number, value in ((self.merge, mesh.get("merge_threshold", 0.0)), (self.end, config["time"]["end"]), (self.cfl, config["time"].get("cfl", 0.4))):
             number.set(value)
         self.write_every.setValue(config["output"]["write_every"])
         self.solid.set(config.get("geometry"), config.get("editor", {}).get("solid"))
@@ -338,11 +334,17 @@ class CaseTab(QtWidgets.QWidget):
         except CaseError as error:
             self.message.setText(f"⚠ {error}")
             return
-        positive = [(config["mesh"]["dx"], "dx"), (config["mesh"]["dy"], "dy"), (config["time"]["end"], "end time"),
+        mesh = config["mesh"]
+        positive = [*((mesh[key], key) for key in ("dx", "dy") if key in mesh), (config["time"]["end"], "end time"),
                     (config["time"]["cfl"], "CFL number")]
         wrong = [name for value, name in positive if value <= 0]
         if wrong:
             self.message.setText(f"⚠ {wrong[0]} must be positive")
+            return
+        try:
+            grid_lines(mesh)
+        except ValueError as error:
+            self.message.setText(f"⚠ Grid: {error}")
             return
         self.sketch.show_case(config, {side: (w.kind.value(), w.kind.currentText()) for side, w in self.sides.items()})
         self.message.setText("\n".join([*case_checks.facts(config), *(f"⚠ {w}" for w in case_checks.warnings(config))]))
@@ -356,6 +358,18 @@ class CaseTab(QtWidgets.QWidget):
             self.sketch.set_drawing(on)
             if not on:
                 self.draw()
+
+    def suggest_grid(self):
+        """Small squares at the solid and, for viscous flow, at the walls."""
+        try:
+            geometry = self.solid.value()
+            walls = [side for side, w in self.sides.items() if w.kind.value() in ("no_slip_wall", "moving_wall")]
+            self.grid.suggest(case_checks.solid_box({"geometry": geometry}), walls,
+                              coming_from_equal=self.grid.stretched.isHidden())
+        except CaseError as error:
+            self.message.setText(f"⚠ {error}")
+            return
+        self.update_form()
 
     def polygon_drawn(self, corners):
         self.solid.set_points(corners)

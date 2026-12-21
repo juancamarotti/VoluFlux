@@ -38,13 +38,13 @@ namespace cfd::fv {
 /// a fluid region that is disconnected, has a hole, or touches itself; more
 /// than one open interval on a shared grid edge; and fluid regions whose area
 /// changes noticeably when vertices are merged (unresolvable geometry). Fluid
-/// pieces thinner than Tolerance() (area below `Tolerance() * (dx + dy)`) are
+/// pieces thinner than Tolerance() (area below `Tolerance() * (width + height)`) are
 /// treated as round-off and dropped.
 class CutCellBuilder {
 public:
     /// @brief Builder for `grid` (copied).
     ///
-    /// Tolerance() is `max(1e-10 * min(dx, dy), 1000 * ε * L)`, where ε is the
+    /// Tolerance() is `max(1e-10 * h, 1000 * ε * L)`, where ε is the
     /// machine epsilon and L the largest absolute domain coordinate.
     /// @param grid Background grid.
     /// @param merge_threshold Cell merging: a cut cell whose fluid fraction
@@ -52,7 +52,7 @@ public:
     ///        neighbour whose fraction is at least this value. 0 (default)
     ///        disables merging; typical value 0.5.
     /// @throws std::invalid_argument if the spacing is too small for the
-    ///         coordinate magnitude (tolerance above `1e-6 * min(dx, dy)`), or
+    ///         coordinate magnitude (tolerance above `1e-6 * h`), or
     ///         if merge_threshold is outside [0, 1).
     explicit CutCellBuilder(const CartesianGrid& grid, double merge_threshold = 0.0);
 

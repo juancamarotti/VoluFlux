@@ -15,6 +15,7 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 import numpy as np  # noqa: E402
 
 import case_checks  # noqa: E402
+from grid import stretched_lines  # noqa: E402
 from main import MainWindow, QtWidgets  # noqa: E402
 from snapshot import read_history  # noqa: E402
 
@@ -61,10 +62,10 @@ def drag(canvas, axes, start, end):
 def set_channel(case, name, end):
     """A small channel with a circle in it."""
     case.load_file(EXAMPLES / "incompressible/lid_driven_cavity/lid_driven_cavity.json")
-    case.nx.setValue(60)
-    case.ny.setValue(30)
-    case.dx.set(1 / 30)
-    case.dy.set(1 / 30)
+    case.grid.nx.setValue(60)
+    case.grid.ny.setValue(30)
+    case.grid.dx.set(1 / 30)
+    case.grid.dy.set(1 / 30)
     case.sides["left"].set({"type": "inflow", "velocity": [1.0, 0.0]})
     case.sides["right"].set("outflow")
     case.sides["top"].set("no_slip_wall")
@@ -182,9 +183,51 @@ def test_run_and_continue(app, window):
     assert answers == [False, True] and window.run.is_running()
     wait(app, lambda: not window.run.is_running())
     assert math.isclose(read_history(folders[1])["time"][-1], 8.2)
-    window.case.nx.setValue(61)
+    window.case.grid.nx.setValue(61)
     window.start()
     assert answers == [False, True, False]
+
+
+def test_stretched_grid(app, window):
+    """The suggested grid, and the same grid lines in the form, the solver and the results."""
+    case = window.case
+    set_channel(case, "stretched", 0.1)
+    case.solid.inputs["circle", "x"].set(0.5)
+    case.solid.inputs["circle", "y"].set(0.5)
+    case.grid.kind.set("stretched")
+    case.grid.kind.activated.emit(1)
+    mesh = case.config()["mesh"]
+    assert mesh["x"]["fine"] == [[0.26, 0.74]] and mesh["y"]["fine"] == [[0, 0], [0.26, 0.74], [1, 1]], mesh
+    assert math.isclose(mesh["x"]["to"], 2.0) and mesh["x"]["size"] == case.grid.dx.value()
+    case.grid.y.size.set(0.01)
+    case.grid.suggest_button.click()  # keeps the sizes
+    config = case.config()
+    assert config["mesh"]["y"]["size"] == 0.01
+    case.load(json.loads(json.dumps(config)))
+    assert case.config() == config
+    case.grid.y.fine.setText("0, 0.3 to")
+    case.update_form()
+    assert "Fine places" in case.message.text()
+    case.grid.y.fine.setText("0, 0.3 to 5")
+    case.update_form()
+    assert "outside the domain" in case.message.text()
+    case.load(config)
+
+    window.start()
+    wait(app, lambda: not window.run.is_running())
+    results = window.results
+    window.tabs.setCurrentWidget(results)
+    results.show_run(window.runs / "stretched")
+    results.streamlines.setChecked(True)
+    snapshot = results.snapshot
+    for lines, axis in zip(snapshot.lines, "xy"):
+        assert np.allclose(lines, stretched_lines(config["mesh"][axis]), rtol=0, atol=1e-12)
+    centres = np.array([polygon.mean(axis=0) for polygon in snapshot.polygons()])
+    regular = np.flatnonzero(snapshot.fields["cell_kind"] == 0)
+    assert all(snapshot.cell_at(*centres[i]) == i for i in regular)
+    snapshot.fields["velocity"][:, :2] = np.column_stack([-2 * centres[:, 1], 3 * centres[:, 0]])
+    assert np.mean(np.abs(snapshot.quantity("vorticity") - 5) < 0.05) > 0.95
+    results.streamlines.setChecked(False)
 
 
 def test_results(app, window, folder):
@@ -248,6 +291,7 @@ def main():
             test(window.case)
         test_run_and_continue(app, window)
         test_results(app, window, Path(folder))
+        test_stretched_grid(app, window)
         window.close()
     print("GUI tests passed")
 

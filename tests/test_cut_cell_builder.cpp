@@ -8,6 +8,7 @@
 #include "cfd/core/model.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
 #include "cfd/fv/mesh_checks.hpp"
+#include "cfd/fv/stretched_axis.hpp"
 #include "test_support.hpp"
 
 using namespace cfd;
@@ -31,7 +32,6 @@ struct MeshSummary {
 /// covers it, and a cell's own grid index maps back to it.
 MeshSummary check_mesh(const ModelPart& fluid, const CartesianGrid& g, const GridCellMap& map) {
     MeshSummary s;
-    const double h = g.Dx() + g.Dy();
     CHECK(fluid.IsTopologyFrozen());
     std::map<CellId, std::size_t> squares;
     std::size_t mapped = 0;
@@ -47,16 +47,23 @@ MeshSummary check_mesh(const ModelPart& fluid, const CartesianGrid& g, const Gri
 
     for (CellId id : fluid.CellIds()) {
         const Cell& c = fluid.GetCell(id);
+        const auto [i, j] = c.GridIndex();
+        const double square = g.SquareArea(i, j);
+        const double h = g.XLine(i + 1) - g.XLine(i) + g.YLine(j + 1) - g.YLine(j);
         CHECK(map.CellAt(c.GridIndex()[0], c.GridIndex()[1]) == id);
         CHECK(norm(closure_vector(fluid, id)) <= 1e-12 * h);
-        const double kappa = c.Area() / g.SquareArea();
-        CHECK(kappa > 0.0 && kappa <= static_cast<double>(squares[id]) + 1e-12);
+        const double kappa = g.FluidFraction(c);
+        double covered = 0.0;  // area of the squares of this cell
+        for (std::size_t l = j > 0 ? j - 1 : 0; l < std::min(j + 2, g.Ny()); ++l)
+            for (std::size_t k = i > 0 ? i - 1 : 0; k < std::min(i + 2, g.Nx()); ++k)
+                if (map.CellAt(k, l) == id) covered += g.SquareArea(k, l);
+        CHECK(kappa > 0.0 && c.Area() <= covered + 1e-12 * square);
         if (squares[id] > 1) CHECK(c.Kind() == CellKind::Cut);
         s.min_fraction = std::min(s.min_fraction, kappa);
         bool wall = false;
         for (FaceId fid : c.FaceIds()) wall = wall || fluid.GetFace(fid).Kind() == FaceKind::EmbeddedWall;
         CHECK((c.Kind() == CellKind::Cut) == wall);
-        if (c.Kind() == CellKind::Regular) CHECK_NEAR(c.Area(), g.SquareArea(), 1e-12 * g.SquareArea());
+        if (c.Kind() == CellKind::Regular) CHECK_NEAR(c.Area(), square, 1e-12 * square);
         s.fluid_area += c.Area();
     }
     for (FaceId fid : fluid.FaceIds()) {
@@ -293,7 +300,8 @@ void test_rejections() {
     CHECK_THROWS(CartesianGrid(0, 3, 1.0, 1.0, {0, 0}));
     CHECK_THROWS(CartesianGrid(3, 3, -1.0, 1.0, {0, 0}));
     CHECK_THROWS(CartesianGrid(3, 3, 1.0, 1.0, {0, 1.0 / 0.0}));
-    CHECK_THROWS_WITH("too small", CutCellBuilder(CartesianGrid(3, 3, 1e-12, 1e-12, {1e6, 0})));
+    CHECK_THROWS_WITH("too small", CutCellBuilder(CartesianGrid(3, 3, 1e-3, 1e-3, {1e6, 0})));
+    CHECK_THROWS_WITH("strictly increasing", CartesianGrid(3, 3, 1e-12, 1e-12, {1e6, 0}));
 
     Model m2;
     ModelPart& f2 = m2.CreateModelPart("Fluid");
@@ -369,6 +377,58 @@ void test_cell_merging() {
     CHECK_THROWS_WITH("merge threshold", CutCellBuilder(g, -0.1));
 }
 
+void test_stretched_axis() {
+    // Fine at a wall point and in an interval; every promise of the class.
+    const StretchedAxis axis{-1.0, 3.0, 0.004, 1.15, 0.2, {{-1.0, -1.0}, {0.5, 0.8}}};
+    const std::vector<double> x = axis.Lines();
+    CHECK(x.front() == -1.0 && x.back() == 3.0);
+    double largest = 0.0;
+    for (std::size_t i = 0; i + 1 < x.size(); ++i) {
+        const double h = x[i + 1] - x[i];
+        largest = std::max(largest, h);
+        if (i == 0 || (x[i + 1] > 0.5 && x[i] < 0.8)) CHECK(h <= 0.004 * (1.0 + 1e-9));
+        if (i > 0) CHECK(std::max(h / (x[i] - x[i - 1]), (x[i] - x[i - 1]) / h) <= 1.15 * (1.0 + 1e-9));
+    }
+    CHECK(largest > 0.15 && largest <= 0.2 * (1.0 + 1e-9));
+    CHECK(x.size() < 180);  // 1001 with equal squares
+
+    // Small squares at both walls: symmetric.
+    const std::vector<double> y = StretchedAxis{0.0, 1.0, 0.01, 1.2, 1.0, {{0.0, 0.0}, {1.0, 1.0}}}.Lines();
+    for (std::size_t j = 0; j < y.size(); ++j) CHECK_NEAR(y[j] + y[y.size() - 1 - j], 1.0, 1e-13);
+
+    CHECK((StretchedAxis{0.0, 1.0, 0.1, 1.1, 0.1, {}}.Lines().size() == 11));  // uniform
+    CHECK_THROWS_WITH("'to' must be", (StretchedAxis{1.0, 1.0, 0.1, 1.1, 0.1, {}}.Lines()));
+    CHECK_THROWS_WITH("'size' must be", (StretchedAxis{0.0, 1.0, 0.0, 1.1, 0.1, {}}.Lines()));
+    CHECK_THROWS_WITH("'growth' must be", (StretchedAxis{0.0, 1.0, 0.1, 1.0, 0.1, {{0.0, 0.0}}}.Lines()));
+    CHECK_THROWS_WITH("'max_size' must be", (StretchedAxis{0.0, 1.0, 0.1, 1.1, 0.05, {{0.0, 0.0}}}.Lines()));
+    CHECK_THROWS_WITH("'fine' interval", (StretchedAxis{0.0, 1.0, 0.1, 1.1, 0.2, {{0.5, 1.5}}}.Lines()));
+    CHECK_THROWS_WITH("million", (StretchedAxis{0.0, 1.0, 1e-9, 1.1, 0.2, {}}.Lines()));
+    CHECK_THROWS_WITH("strictly increasing", CartesianGrid({0.0, 1.0, 1.0}, {0.0, 1.0}));
+    CHECK_THROWS_WITH("at least two", CartesianGrid({0.0}, {0.0, 1.0}));
+}
+
+void test_stretched_cylinder() {
+    // Area and wall length are exact for any spacing, with and without merging.
+    Polygon circle;
+    for (int k = 0; k < 96; ++k) {
+        const double t = (k + 0.37) * 2.0 * std::numbers::pi / 96;
+        circle.push_back({0.503 + 0.1 * std::cos(t), 0.511 + 0.1 * std::sin(t)});
+    }
+    const double solid = 0.5 * 96 * 0.01 * std::sin(2.0 * std::numbers::pi / 96);
+    const CartesianGrid g(StretchedAxis{0.0, 2.0, 0.01, 1.2, 0.1, {{0.38, 0.55}}}.Lines(),
+                          StretchedAxis{0.0, 1.0, 0.004, 1.2, 0.1, {{0.0, 0.0}, {0.4, 0.62}, {1.0, 1.0}}}.Lines());
+    for (const double merge : {0.0, 0.5}) {
+        Model model;
+        ModelPart& fluid = model.CreateModelPart("Fluid");
+        const GridCellMap map = CutCellBuilder(g, merge).Build(fluid, circle);
+        const MeshSummary s = check_mesh(fluid, g, map);
+        CHECK_NEAR(s.fluid_area, 2.0 - solid, 1e-13);
+        CHECK_NEAR(s.wall_length, 96 * 0.2 * std::sin(std::numbers::pi / 96), 1e-12);
+        CHECK((s.merged > 0) == (merge > 0.0));
+        if (merge > 0.0) CHECK(s.min_fraction >= merge);
+    }
+}
+
 int main() {
     cfd_test::run("uncut", test_uncut);
     cfd_test::run("half cut", test_half_cut);
@@ -379,5 +439,7 @@ int main() {
     cfd_test::run("rejections", test_rejections);
     cfd_test::run("cell merging", test_cell_merging);
     cfd_test::run("solid beyond the domain", test_solid_beyond_domain);
+    cfd_test::run("stretched axis", test_stretched_axis);
+    cfd_test::run("stretched cylinder", test_stretched_cylinder);
     return cfd_test::summary("test_cut_cell_builder");
 }

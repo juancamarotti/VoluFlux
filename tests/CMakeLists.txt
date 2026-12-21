@@ -19,7 +19,6 @@ cfd_add_test(test_euler_solver cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_projection cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_solver cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_open cfd::fluid_dynamics cfd::finite_volume)
-cfd_add_test(test_incompressible_second_order cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_parallel cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_io cfd::io cfd::finite_volume)
 target_compile_definitions(test_io PRIVATE CFD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/io_output")
@@ -79,16 +78,19 @@ add_test(NAME cli_rejects_threads
 add_test(NAME cli_rejects_usage
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:cfd_playground> -DARGS=frobnicate -DEXPECT_CODE=2
                  -DPATTERN=usage -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_failure.cmake)
-# The slow verification cases run as separate CTest entries, so ctest -j can spread them.
-add_executable(test_verification test_verification.cpp)
-target_link_libraries(test_verification PRIVATE cfd::fluid_dynamics cfd::finite_volume cfd_options)
-target_include_directories(test_verification PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-set(parts 8)
-foreach(part RANGE 1 ${parts})
-  math(EXPR index "${part} - 1")
-  add_test(NAME test_verification_${part} COMMAND test_verification)
-  set_tests_properties(test_verification_${part} PROPERTIES ENVIRONMENT "CFD_TEST_PART=${index}/${parts};OMP_NUM_THREADS=1")
-endforeach()
+# The slow cases run as separate CTest entries (see CFD_TEST_PART in test_support.hpp), so ctest -j can spread them.
+function(cfd_add_split_test name parts)
+  add_executable(${name} ${name}.cpp)
+  target_link_libraries(${name} PRIVATE cfd::fluid_dynamics cfd::finite_volume cfd_options)
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  foreach(part RANGE 1 ${parts})
+    math(EXPR index "${part} - 1")
+    add_test(NAME ${name}_${part} COMMAND ${name})
+    set_tests_properties(${name}_${part} PROPERTIES ENVIRONMENT "CFD_TEST_PART=${index}/${parts};OMP_NUM_THREADS=1")
+  endforeach()
+endfunction()
+cfd_add_split_test(test_verification 9)
+cfd_add_split_test(test_incompressible_second_order 5)
 
 # Inspect the exported example snapshots (needs Python 3, standard library only).
 find_package(Python3 COMPONENTS Interpreter QUIET)

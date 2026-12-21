@@ -211,6 +211,7 @@ viscosity, so coarse grids underpredict the vortex strength.
 | Check | First order (upwind, forward Euler) | Second order (linear, SSP-RK2) |
 |---|---|---|
 | Taylor–Green vortex on [0, π]², ν = 0.05, t = 1, walls moving with the exact solution: relative L2 velocity error on 16² / 32² / 64² | 6.1e-2 / 3.2e-2 / 1.6e-2 (order 0.97) | 3.9e-3 / 6.6e-4 / 1.4e-4 (order 2.21) |
+| The same on stretched grids of 252 / 884 / 3366 squares (growth 1.25 on the first, small squares at the walls and in an inner strip) | | 8.4e-3 / 2.0e-3 / 4.9e-4 (order 2.04) |
 | Lid-driven cavity Re = 100, 32 × 32: largest deviation from Ghia | 0.023 | 0.0076 (u at y = 0.4531: −0.2104, Ghia −0.2109) |
 | Fluid at rest around a cylinder (merged cut cells) | stays at rest | stays at rest |
 

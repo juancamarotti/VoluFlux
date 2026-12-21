@@ -36,11 +36,8 @@ struct RunConfig {
 
     /// @brief Background grid (`mesh` section).
     struct Mesh {
-        std::size_t nx = 0;    ///< Squares in x.
-        std::size_t ny = 0;    ///< Squares in y.
-        double dx = 0.0;       ///< Square width.
-        double dy = 0.0;       ///< Square height.
-        Vec2 origin{0.0, 0.0};  ///< Lower-left domain corner.
+        std::vector<double> x;         ///< Vertical grid lines.
+        std::vector<double> y;         ///< Horizontal grid lines.
         double merge_threshold = 0.0;  ///< Cut cells below this fluid fraction are merged (0: off).
     };
 

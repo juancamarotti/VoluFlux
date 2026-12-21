@@ -62,11 +62,21 @@ them together.
   or self-touching points, and each shared grid edge may carry at most one open
   interval. Walls lying on grid edges are supported and counted once (owned by the
   fluid side). Everything else is rejected with the square index and the reason.
-- Tolerance: `max(1e-10 · min(dx, dy), 1000 · ε · L)` (L = largest absolute domain
+- Grid lines may have any spacing. `StretchedAxis` places them so that the spacing at
+  distance d from the nearest fine interval is `min(max_size, a + ln(growth)·d)`, with
+  `a = size·ln(growth)/(growth − 1)`: the lines divide the integral of 1/h into equal
+  parts. Neighbouring squares differ by at most the factor `growth`, squares in a fine
+  interval are at most `size`, and both ends are met exactly. Fluid fractions refer to
+  the background square of the cell.
+- The gradients and two-point differences use real centroid distances. On stretched
+  grids they are second order as long as the spacing changes smoothly (measured: see
+  [verification](verification.md) and [incompressible](incompressible.md)); a sudden
+  jump in spacing would make them locally first order.
+- Tolerance: `max(1e-10 · h_min, 1000 · ε · L)` (L = largest absolute domain
   coordinate). Vertices within the tolerance are merged, and snapped onto grid lines.
   Fluid pieces thinner than the tolerance are treated as round-off and dropped; a
-  cell whose area changes by more than `1e-8 · dx · dy` after merging is rejected.
-- Every cell is checked for closure (`|Σ A n| ≤ 1e-12 (dx + dy)`) before any entity is
+  cell whose area changes by more than `1e-8 ·` square area after merging is rejected.
+- Every cell is checked for closure (`|Σ A n| ≤ 1e-12 (width + height)`) before any entity is
   created; on error the model part is left unchanged.
 - IDs: cell `1 + i + nx·j`; nodes, faces and conditions numbered sequentially.
 - Cell merging (`mesh.merge_threshold`, e.g. 0.5): after the per-square cells pass
@@ -172,7 +182,8 @@ small grids, by the cost of starting the threads.
   is rejected; shift the polygon slightly.
 - Without `mesh.merge_threshold`, small cut cells limit the global time step; the CLI
   warns when the limiting cell has a fluid fraction below 0.1.
-- Single-threaded; ASCII VTK output.
+- Stretched grids refine along whole rows and columns, not around a curved solid only.
+- ASCII VTK output.
 
 ## Deviations from the specification
 
@@ -188,7 +199,8 @@ The code follows the *CFD Playground implementation specification v0.2*, stages 
   `Cell::GridIndex`; `CellField::IndexOf/IdAt/Size/Values` and an initial value.
 - `CellField<T>` lives in `core` (it depends only on `ModelPart`).
 - `CutCellBuilder::Build` is `const`; the builder stores a copy of the grid.
-  Additions: `CutCellBuilder::Tolerance`, `CartesianGrid::XLine/YLine/SquareArea`,
+  Additions: `CutCellBuilder::Tolerance`, `CartesianGrid::XLine/YLine/SquareArea/FluidFraction`,
+  stretched grids (`StretchedAxis`; the specification has uniform grids only),
   `GridCellMap::Nx/Ny`, and `fv::closure_vector`.
 - Physics additions: `max_wave_speed`, `reflect`, `wall_pressure`, `is_admissible`,
   `admissibility_error`, `validate_gamma`, and the `InadmissibleState` exception (so the

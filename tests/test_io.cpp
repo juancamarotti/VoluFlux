@@ -60,7 +60,7 @@ std::size_t occurrences(const std::string& text, const std::string& what) {
 
 void test_parse_valid() {
     const io::RunConfig c = io::parse_run_config(kValid, "/base/dir");
-    CHECK(c.mesh.nx == 40 && c.mesh.ny == 20 && c.mesh.dx == 0.025);
+    CHECK(c.mesh.x.size() == 41 && c.mesh.y.size() == 21 && c.mesh.x[1] == 0.025);
     CHECK(c.mesh.merge_threshold == 0.0);  // default: no merging
     CHECK(!c.farfield);
     CHECK(c.solver.flux == fluid::compressible::FluxScheme::Rusanov);
@@ -245,7 +245,7 @@ void test_writers() {
 
     const fs::path dir = fs::path(CFD_TEST_OUTPUT_DIR) / "writers";
     fs::create_directories(dir);
-    io::write_vtu(dir / "s.vtu", fluid, s, 1.4, 2.0);  // reference area 2: fluid fraction 0.5
+    io::write_vtu(dir / "s.vtu", fluid, s, 1.4, fv::CartesianGrid(2, 1, 1.0, 2.0, {0.0, 0.0}));  // squares of area 2: fluid fraction 0.5
     const std::string vtu = read_file(dir / "s.vtu");
     CHECK(vtu.find(R"(NumberOfPoints="6" NumberOfCells="2")") != std::string::npos);
     for (const char* name : {"density", "velocity", "pressure", "total_energy_density", "fluid_fraction", "cell_id",
@@ -270,11 +270,30 @@ void test_writers() {
     CHECK(csv.rfind("step,time,dt,min_density,min_pressure,total_mass,force_x,force_y\n0,0,0,0.5,", 0) == 0);
     CHECK(occurrences(csv, "\n") == 3);
 
-    CHECK_THROWS_WITH("cannot open", io::write_vtu("/nonexistent/dir/s.vtu", fluid, s, 1.4, 1.0));
+    CHECK_THROWS_WITH("cannot open", io::write_vtu("/nonexistent/dir/s.vtu", fluid, s, 1.4, fv::CartesianGrid(2, 1, 1.0, 1.0, {0.0, 0.0})));
     CHECK_THROWS_WITH("cannot open", io::DiagnosticsWriter("/nonexistent/dir/d.csv"));
 }
 
 }  // namespace
+
+void test_stretched_mesh_config() {
+    const auto with_mesh = [](const std::string& mesh) {
+        std::string t = kValid;
+        const auto begin = t.find("\"mesh\":"), end = t.find('}', begin);
+        return io::parse_run_config(t.replace(begin, end + 1 - begin, "\"mesh\": " + mesh), "/base/dir");
+    };
+    const std::string y = R"("y": {"from": -1, "to": 1, "size": 0.1})";
+    const io::RunConfig c = with_mesh(
+        R"({"x": {"from": 0, "to": 1, "size": 0.01, "growth": 1.2, "max_size": 0.1, "fine": [[0, 0]]}, )" + y +
+        R"(, "merge_threshold": 0.5})");
+    CHECK(c.mesh.x.front() == 0.0 && c.mesh.x.back() == 1.0 && c.mesh.x[1] <= 0.01 && c.mesh.x.size() < 30);
+    CHECK(c.mesh.y.size() == 21 && c.mesh.merge_threshold == 0.5);
+    CHECK_THROWS_WITH("mesh.x", with_mesh("{" + y + "}"));
+    CHECK_THROWS_WITH("mesh.nx", with_mesh(R"({"nx": 4, "x": {"from": 0, "to": 1, "size": 0.1}, )" + y + "}"));
+    CHECK_THROWS_WITH("mesh.x: 'to' must be", with_mesh(R"({"x": {"from": 1, "to": 1, "size": 0.1}, )" + y + "}"));
+    CHECK_THROWS_WITH("mesh.x.max_size",
+                      with_mesh(R"({"x": {"from": 0, "to": 1, "size": 0.1, "fine": [[0, 0]]}, )" + y + "}"));
+}
 
 void test_solid_force() {
     // Gas at rest around the box [0.3, 0.7] x [0.3, 0.6]: p = 2 on the left
@@ -340,6 +359,7 @@ int main() {
     cfd_test::run("parse incompressible", test_parse_incompressible);
     cfd_test::run("relative output", test_load_resolves_relative_output);
     cfd_test::run("writers", test_writers);
+    cfd_test::run("stretched mesh config", test_stretched_mesh_config);
     cfd_test::run("solid force", test_solid_force);
     cfd_test::run("checkpoint files", test_checkpoint_files);
     return cfd_test::summary("test_io");

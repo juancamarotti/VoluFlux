@@ -55,7 +55,7 @@ Unknown keys and unknown names are rejected with the JSON path of the entry, e.g
 | Key | Meaning |
 |---|---|
 | `solver` | `type`: `compressible_euler` or `incompressible_navier_stokes` (keys of the latter in "Incompressible runs" below). Compressible: `flux`: `rusanov` or `hllc`; `integrator`: `forward_euler` or `ssp_rk2`; optional `reconstruction`: `constant` (default) or `linear` (needs `ssp_rk2`); optional `wall_pressure`: `reflected` (default) or `exact`. Second order: `"reconstruction": "linear", "integrator": "ssp_rk2", "wall_pressure": "exact"` |
-| `mesh` | `nx`, `ny` (squares), `dx`, `dy`, `origin` [x, y]; optional `merge_threshold` in [0, 1) (default 0 = no cell merging, 0.5 recommended for curved solids) |
+| `mesh` | `nx`, `ny` (squares), `dx`, `dy`, `origin` [x, y]; optional `merge_threshold` in [0, 1) (default 0 = no cell merging, 0.5 recommended for curved solids). Or a stretched grid, see below |
 | `geometry` | `null`, or `{"type": "polygon", "vertices": [[x, y], ...]}`: one simple polygon, either orientation, may extend beyond the domain |
 | `gas` | optional `gamma` (default 1.4) |
 | `initial` | `uniform` (`rho`, `velocity`, `pressure`) or `riemann_x` (`x_split`, `left`, `right`), evaluated at each cell's fluid centroid |
@@ -63,6 +63,28 @@ Unknown keys and unknown names are rejected with the JSON path of the entry, e.g
 | `time` | `end`; optional `cfl` in (0, 1] (default 0.4) |
 | `output` | `directory` (relative to the config file), `write_every` (steps) |
 | `editor` | optional, ignored by the solver: the [GUI](../gui/README.md) stores the shape of the solid here |
+
+### Stretched grids
+
+Instead of `nx`, `ny`, `dx`, `dy` and `origin`, `mesh` can describe each direction, with
+small squares only where they are needed:
+
+```json
+"mesh": {
+  "x": {"from": 0, "to": 2.2, "size": 0.0025, "growth": 1.05, "max_size": 0.015, "fine": [[0.13, 0.35]]},
+  "y": {"from": 0, "to": 0.41, "size": 0.0025, "growth": 1.05, "max_size": 0.01,
+        "fine": [[0, 0], [0.13, 0.27], [0.41, 0.41]]},
+  "merge_threshold": 0.5
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `from`, `to` | the ends of the domain |
+| `size` | largest square in the fine places |
+| `fine` | optional list of [begin, end]; equal ends mean one place, such as a wall. Without it all squares have (at most) `size` |
+| `growth` | largest ratio of neighbouring squares, > 1 (default 1.1; 1.05–1.2 is usual) |
+| `max_size` | largest square anywhere; needed with `fine` |
 
 ### Incompressible runs
 

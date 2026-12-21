@@ -6,6 +6,8 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 
+#include "cfd/fv/cartesian_grid.hpp"
+#include "cfd/fv/stretched_axis.hpp"
 #include "cfd/io/config_error.hpp"
 
 namespace cfd::io {
@@ -93,6 +95,28 @@ fluid::compressible::Primitive flow_state(const json& j, const std::string& path
             positive(*member(j, path, "pressure"), join(path, "pressure"))};
 }
 
+/// @brief Grid lines of `mesh.x` or `mesh.y`.
+std::vector<double> stretched_lines(const json& j, const std::string& path) {
+    require_object(j, path, {"from", "to", "size", "growth", "max_size", "fine"});
+    fv::StretchedAxis axis;
+    axis.from = number(*member(j, path, "from"), join(path, "from"));
+    axis.to = number(*member(j, path, "to"), join(path, "to"));
+    axis.size = positive(*member(j, path, "size"), join(path, "size"));
+    if (j.contains("fine")) {
+        const json& fine = j.at("fine");
+        if (!fine.is_array()) fail(join(path, "fine"), "expected a list of [begin, end]");
+        for (std::size_t k = 0; k < fine.size(); ++k)
+            axis.fine.push_back(vec2(fine[k], join(path, "fine[" + std::to_string(k) + "]")));
+    }
+    if (j.contains("growth")) axis.growth = number(j.at("growth"), join(path, "growth"));
+    if (!axis.fine.empty()) axis.max_size = positive(*member(j, path, "max_size"), join(path, "max_size"));
+    try {
+        return axis.Lines();
+    } catch (const std::invalid_argument& e) {
+        fail(path, e.what());
+    }
+}
+
 /// @brief Sections of a `compressible_euler` run: solver options, gas, initial
 ///        state and boundaries.
 void parse_compressible(const json& root, RunConfig& cfg) {
@@ -170,9 +194,8 @@ void set_inflow(const json& b, const std::string& path, const std::string& side,
         return;
     }
     const std::size_t d = side == "left" || side == "right" ? 1 : 0;  // coordinate along the side
-    const double start = cfg.mesh.origin[d];
-    const double length = d == 1 ? static_cast<double>(cfg.mesh.ny) * cfg.mesh.dy
-                                 : static_cast<double>(cfg.mesh.nx) * cfg.mesh.dx;
+    const std::vector<double>& lines = d == 0 ? cfg.mesh.x : cfg.mesh.y;
+    const double start = lines.front(), length = lines.back() - start;
     boundaries.SetInflow(side, [=](const Vec2& x, double) {
         const double e = (x[d] - start) / length, shape = 4.0 * e * (1.0 - e);
         return Vec2{peak[0] * shape, peak[1] * shape};
@@ -276,12 +299,21 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
                                      {"compressible_euler", "incompressible_navier_stokes"}) == 0;
 
     const json& mesh = *member(root, "", "mesh");
-    require_object(mesh, "mesh", {"nx", "ny", "dx", "dy", "origin", "merge_threshold"});
-    cfg.mesh.nx = count(*member(mesh, "mesh", "nx"), "mesh.nx");
-    cfg.mesh.ny = count(*member(mesh, "mesh", "ny"), "mesh.ny");
-    cfg.mesh.dx = positive(*member(mesh, "mesh", "dx"), "mesh.dx");
-    cfg.mesh.dy = positive(*member(mesh, "mesh", "dy"), "mesh.dy");
-    cfg.mesh.origin = vec2(*member(mesh, "mesh", "origin"), "mesh.origin");
+    if (mesh.is_object() && (mesh.contains("x") || mesh.contains("y"))) {
+        require_object(mesh, "mesh", {"x", "y", "merge_threshold"});
+        cfg.mesh.x = stretched_lines(*member(mesh, "mesh", "x"), "mesh.x");
+        cfg.mesh.y = stretched_lines(*member(mesh, "mesh", "y"), "mesh.y");
+    } else {
+        require_object(mesh, "mesh", {"nx", "ny", "dx", "dy", "origin", "merge_threshold"});
+        const std::size_t nx = count(*member(mesh, "mesh", "nx"), "mesh.nx");
+        const std::size_t ny = count(*member(mesh, "mesh", "ny"), "mesh.ny");
+        const double dx = positive(*member(mesh, "mesh", "dx"), "mesh.dx");
+        const double dy = positive(*member(mesh, "mesh", "dy"), "mesh.dy");
+        const Vec2 origin = vec2(*member(mesh, "mesh", "origin"), "mesh.origin");
+        const fv::CartesianGrid grid(nx, ny, dx, dy, origin);
+        for (std::size_t i = 0; i <= nx; ++i) cfg.mesh.x.push_back(grid.XLine(i));
+        for (std::size_t j = 0; j <= ny; ++j) cfg.mesh.y.push_back(grid.YLine(j));
+    }
     if (mesh.contains("merge_threshold")) {
         cfg.mesh.merge_threshold = number(mesh.at("merge_threshold"), "mesh.merge_threshold");
         if (!(cfg.mesh.merge_threshold >= 0.0 && cfg.mesh.merge_threshold < 1.0))

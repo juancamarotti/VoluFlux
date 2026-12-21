@@ -1,5 +1,6 @@
 add_library(cfd_finite_volume
   src/cartesian_grid.cpp
+  src/stretched_axis.cpp
   src/grid_cell_map.cpp
   src/cut_cell_builder.cpp
   src/mesh_checks.cpp

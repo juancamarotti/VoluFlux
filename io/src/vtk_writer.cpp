@@ -63,10 +63,10 @@ void write_scalar(std::ofstream& out, const char* name, std::size_t n, F&& value
 }
 
 /// @brief Write fluid fraction, cell ID and cell kind, and close the file.
-void write_cell_info(std::ofstream& out, const ModelPart& fluid, double square_area) {
+void write_cell_info(std::ofstream& out, const ModelPart& fluid, const fv::CartesianGrid& grid) {
     const auto& cell_ids = fluid.CellIds();
     write_scalar(out, "fluid_fraction", cell_ids.size(),
-                 [&](std::size_t k) { return fluid.GetCell(cell_ids[k]).Area() / square_area; });
+                 [&](std::size_t k) { return grid.FluidFraction(fluid.GetCell(cell_ids[k])); });
     out << "<DataArray type=\"Int64\" Name=\"cell_id\" format=\"ascii\">\n";
     for (CellId id : cell_ids) out << id << '\n';
     out << "</DataArray>\n<DataArray type=\"UInt8\" Name=\"cell_kind\" format=\"ascii\">\n";
@@ -77,7 +77,7 @@ void write_cell_info(std::ofstream& out, const ModelPart& fluid, double square_a
 }  // namespace
 
 void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const fluid::compressible::FluidSolution& solution,
-               double gamma, double square_area) {
+               double gamma, const fv::CartesianGrid& grid) {
     const auto& cell_ids = fluid.CellIds();
     std::vector<fluid::compressible::Primitive> W;
     W.reserve(cell_ids.size());
@@ -97,13 +97,13 @@ void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const 
     out << "</DataArray>\n";
     scalar("pressure", [&](std::size_t k) { return W[k].p; });
     scalar("total_energy_density", [&](std::size_t k) { return solution.State(cell_ids[k])[3]; });
-    write_cell_info(out, fluid, square_area);
+    write_cell_info(out, fluid, grid);
     check(out, file);
 }
 
 void write_vtu(const std::filesystem::path& file, const ModelPart& fluid,
                const fluid::incompressible::IncompressibleSolution& solution, std::span<const double> divergence,
-               double square_area) {
+               const fv::CartesianGrid& grid) {
     const auto& cell_ids = fluid.CellIds();
     if (divergence.size() != cell_ids.size()) throw std::invalid_argument("write_vtu: divergence size mismatch");
     std::ofstream out = open_output(file);
@@ -114,7 +114,7 @@ void write_vtu(const std::filesystem::path& file, const ModelPart& fluid,
     out << "</DataArray>\n";
     write_scalar(out, "pressure", cell_ids.size(), [&](std::size_t k) { return solution.Pressure(cell_ids[k]); });
     write_scalar(out, "divergence", cell_ids.size(), [&](std::size_t k) { return divergence[k]; });
-    write_cell_info(out, fluid, square_area);
+    write_cell_info(out, fluid, grid);
     check(out, file);
 }
 

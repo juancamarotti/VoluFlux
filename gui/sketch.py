@@ -8,6 +8,7 @@ from matplotlib.figure import Figure
 from matplotlib.path import Path as Outline
 
 from case_checks import domain
+from grid import grid_lines, is_stretched
 
 COLOURS = {"slip_wall": "black", "no_slip_wall": "black", "moving_wall": "tab:purple", "inflow": "tab:blue",
            "farfield": "tab:blue", "characteristic": "tab:cyan", "outflow": "tab:red", "transmissive": "tab:orange"}
@@ -36,9 +37,11 @@ class Sketch(FigureCanvasQTAgg):
         self.quantum = 10.0 ** (math.floor(math.log10(max(x1 - x0, y1 - y0))) - 3)  # mouse positions are rounded to it
         axes = self.axes
         axes.clear()
-        if max(mesh["nx"], mesh["ny"]) <= 100:  # finer grids would only be a grey area
-            axes.vlines([x0 + i * mesh["dx"] for i in range(mesh["nx"] + 1)], y0, y1, color="0.88", lw=0.5)
-            axes.hlines([y0 + j * mesh["dy"] for j in range(mesh["ny"] + 1)], x0, x1, color="0.88", lw=0.5)
+        (xs, ys), stretched = grid_lines(mesh), is_stretched(mesh)
+        if stretched or max(len(xs), len(ys)) <= 101:  # finer equal squares would only be a grey area
+            every = 5 if stretched and max(len(xs), len(ys)) > 101 else 1  # each 5th line still shows the stretching
+            axes.vlines(xs[::every], y0, y1, color="0.88", lw=0.5)
+            axes.hlines(ys[::every], x0, x1, color="0.88", lw=0.5)
         if self.vertices and self.corners is None:
             axes.fill(*zip(*self.vertices), color="0.55", zorder=2)
         ends = {"left": ([x0, x0], [y0, y1]), "right": ([x1, x1], [y0, y1]),

@@ -60,8 +60,8 @@ void log_mesh(const ModelPart& fluid, const fv::CartesianGrid& grid, const fv::G
     for (CellId id : fluid.CellIds()) {
         const Cell& c = fluid.GetCell(id);
         if (c.Kind() == CellKind::Cut) ++cut;
-        if (c.Area() / grid.SquareArea() < min_kappa) {
-            min_kappa = c.Area() / grid.SquareArea();
+        if (grid.FluidFraction(c) < min_kappa) {
+            min_kappa = grid.FluidFraction(c);
             min_cell = id;
         }
     }
@@ -108,7 +108,7 @@ private:
 void log_limiting_cell(const ModelPart& fluid, const fv::CartesianGrid& grid, double dt, CellId limiting,
                        std::ostream& log) {
     const Cell& lc = fluid.GetCell(limiting);
-    const double kappa = lc.Area() / grid.SquareArea();
+    const double kappa = grid.FluidFraction(lc);
     log << "initial time step " << dt << ", limited by cell " << limiting << " (square " << lc.GridIndex()[0]
         << ", " << lc.GridIndex()[1] << ", fluid fraction " << kappa << ")\n";
     if (lc.Kind() == CellKind::Cut && kappa < kSmallCellFraction)
@@ -173,7 +173,7 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
     const auto write_snapshot = [&] {
         solver.Projection().Divergence(solution.FaceVelocityField().Values(), divergence);
         const std::string name = snapshot_name(solution.Step());
-        io::write_vtu(out / name, fluid, solution, divergence, grid.SquareArea());
+        io::write_vtu(out / name, fluid, solution, divergence, grid);
         snapshots.emplace_back(solution.Time(), name);
         io::write_pvd(out / "run.pvd", snapshots);
         csv.flush();
@@ -248,7 +248,7 @@ void run_compressible(const io::RunConfig& cfg, ModelPart& fluid, const fv::Cart
     io::DiagnosticsWriter diagnostics(out / "diagnostics.csv", resume);
     const auto write_snapshot = [&] {
         const std::string name = snapshot_name(solution.Step());
-        io::write_vtu(out / name, fluid, solution, cfg.gamma, grid.SquareArea());
+        io::write_vtu(out / name, fluid, solution, cfg.gamma, grid);
         snapshots.emplace_back(solution.Time(), name);
         io::write_pvd(out / "run.pvd", snapshots);
         io::Checkpoint(solution, snapshots).Write(out / kCheckpointFile);
@@ -294,7 +294,7 @@ void run_compressible(const io::RunConfig& cfg, ModelPart& fluid, const fv::Cart
 void request_stop() noexcept { stop_requested = 1; }
 
 void run_simulation(const io::RunConfig& cfg, std::ostream& log, bool resume) {
-    const fv::CartesianGrid grid(cfg.mesh.nx, cfg.mesh.ny, cfg.mesh.dx, cfg.mesh.dy, cfg.mesh.origin);
+    const fv::CartesianGrid grid(cfg.mesh.x, cfg.mesh.y);
     Model model;
     ModelPart& fluid = model.CreateModelPart("Fluid");
     const fv::CutCellBuilder builder(grid, cfg.mesh.merge_threshold);

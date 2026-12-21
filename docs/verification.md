@@ -36,7 +36,11 @@ pressure, an exact contact solution), L1 density error:
 | along x (n × 2) | 50 → 400 | 0.60 | **1.94** |
 | diagonal (n × n) | 25 → 100 | 0.44 | **2.02** |
 
-The test requires a mean order above 1.8 for the second-order scheme. (First order
+On stretched grids along x (growth 1.15, squares 4× smaller inside than outside, every
+spacing halved each time) the second-order errors are 6.46e-3 / 1.45e-3 / 3.87e-4 on
+69 / 135 / 268 squares: mean order **2.03**.
+
+The test requires a mean order above 1.8 for the second-order scheme, on both kinds of grid. (First order
 is still pre-asymptotic on this narrow pulse.)
 
 **Gas against and away from a wall** (tube with a slip wall at x = 0, exact solution

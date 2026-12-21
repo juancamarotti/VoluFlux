@@ -17,6 +17,7 @@
 #include "cfd/fluid/compressible/ideal_gas.hpp"
 #include "cfd/fluid/compressible/oblique_shock.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
+#include "cfd/fv/stretched_axis.hpp"
 #include "test_support.hpp"
 
 using namespace cfd;
@@ -114,15 +115,12 @@ void test_sod_convergence() {
 }
 
 /// @brief L1 density error of a Gaussian density pulse advected at constant
-///        velocity and pressure (an exact contact solution) on an n x m grid of
-///        the unit square (m = 2: along x; m = n: diagonally).
-double pulse_error(std::size_t n, std::size_t m, const SolverOptions& options) {
-    const double h = 1.0 / static_cast<double>(n);
-    const fv::CartesianGrid g{n, m, h, h, {0.0, 0.0}};
+///        velocity and pressure (an exact contact solution) across the unit
+///        square, along x or diagonally.
+double pulse_error(const fv::CartesianGrid& g, bool diagonal, const SolverOptions& options) {
     Model model;
     ModelPart& fluid = model.CreateModelPart("Fluid");
     fv::CutCellBuilder(g).Build(fluid, std::nullopt);
-    const bool diagonal = m == n;
     BoundarySettings bc;
     for (const char* side : {"left", "right"}) bc.Set(side, BoundaryType::Transmissive);
     for (const char* side : {"bottom", "top"})
@@ -148,6 +146,22 @@ double pulse_error(std::size_t n, std::size_t m, const SolverOptions& options) {
     return err / area;
 }
 
+/// @brief The pulse along x through a zone of squares 4 times smaller than the
+///        largest; every spacing is halved from one grid to the next.
+void test_smooth_order_stretched() {
+    std::printf("Smooth density pulse on stretched grids, 2nd order:\n");
+    std::vector<double> errors;
+    for (const double f : {1.0, 0.5, 0.25}) {
+        const std::vector<double> x =
+            fv::StretchedAxis{0.0, 1.0, 0.005 * f, std::pow(1.15, f), 0.02 * f, {{0.45, 0.5}}}.Lines();
+        errors.push_back(pulse_error({x, {0.0, 0.01, 0.02}}, false, kSecondOrder));
+        std::printf("  %3zu squares  error = %.4e", x.size() - 1, errors.back());
+        if (errors.size() > 1) std::printf("  order = %.2f", std::log2(errors[errors.size() - 2] / errors.back()));
+        std::printf("\n");
+    }
+    CHECK(std::log2(errors[0] / errors[2]) / 2.0 > 1.8);
+}
+
 void test_smooth_order() {
     std::printf("Smooth density pulse, L1 density error:\n");
     for (std::size_t dims : {1, 2}) {
@@ -157,7 +171,8 @@ void test_smooth_order() {
                                             std::pair<const char*, SolverOptions>{"2nd order", kSecondOrder}}) {
             std::vector<double> errors;
             for (std::size_t n : grids) {
-                errors.push_back(pulse_error(n, dims == 1 ? 2 : n, options));
+                const double h = 1.0 / static_cast<double>(n);
+                errors.push_back(pulse_error({n, dims == 1 ? 2 : n, h, h, {0.0, 0.0}}, dims == 2, options));
                 std::printf("  %s %s n = %3zu  error = %.4e", dims == 1 ? "along x " : "diagonal", name, n,
                             errors.back());
                 if (errors.size() > 1)
@@ -562,6 +577,7 @@ int main() {
     cfd_test::run("exact Riemann solver", test_exact_riemann);
     cfd_test::run("Sod convergence", test_sod_convergence);
     cfd_test::run("smooth advection order", test_smooth_order);
+    cfd_test::run("smooth advection order, stretched", test_smooth_order_stretched);
     cfd_test::run("wall reflection", test_wall_reflection);
     cfd_test::run("characteristic boundary", test_characteristic_boundary);
     cfd_test::run("cylinder translation", test_cylinder_translation);

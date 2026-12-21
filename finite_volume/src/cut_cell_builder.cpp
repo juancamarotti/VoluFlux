@@ -46,8 +46,7 @@ public:
 
     /// @brief Index of the node at `p`, creating it if no node is within tolerance.
     NodeIndex Insert(Vec2 p) {
-        p[0] = Snap(p[0], grid_.Origin()[0], grid_.Dx(), grid_.Nx(), true);
-        p[1] = Snap(p[1], grid_.Origin()[1], grid_.Dy(), grid_.Ny(), false);
+        p = {Snap(p[0], grid_.NearestXLine(p[0])), Snap(p[1], grid_.NearestYLine(p[1]))};
         const long long kx = Key(p[0]), ky = Key(p[1]);
         for (long long ox = -1; ox <= 1; ++ox)
             for (long long oy = -1; oy <= 1; ++oy) {
@@ -66,13 +65,7 @@ public:
 
 private:
     /// @brief Replace `v` by the nearest grid-line coordinate if within tolerance.
-    double Snap(double v, double origin, double h, std::size_t n, bool x) const {
-        const double s = std::round((v - origin) / h);
-        if (s < 0.0 || s > static_cast<double>(n)) return v;
-        const auto k = static_cast<std::size_t>(s);
-        const double line = x ? grid_.XLine(k) : grid_.YLine(k);
-        return std::fabs(v - line) <= tol_ ? line : v;
-    }
+    double Snap(double v, double line) const { return std::fabs(v - line) <= tol_ ? line : v; }
     long long Key(double v) const { return static_cast<long long>(std::floor(v / bucket_)); }
 
     const CartesianGrid& grid_;
@@ -187,7 +180,7 @@ CutCellBuilder::CutCellBuilder(const CartesianGrid& grid, double merge_threshold
     if (!(merge_threshold >= 0.0 && merge_threshold < 1.0))
         throw std::invalid_argument("CutCellBuilder: merge threshold " + num(merge_threshold) +
                                     " is outside [0, 1)");
-    const double h = std::min(grid.Dx(), grid.Dy());
+    const double h = grid.MinSpacing();
     const double extent = std::max({std::fabs(grid.XLine(0)), std::fabs(grid.XLine(grid.Nx())),
                                     std::fabs(grid.YLine(0)), std::fabs(grid.YLine(grid.Ny()))});
     tolerance_ = std::max(1e-10 * h, 1e3 * std::numeric_limits<double>::epsilon() * extent);
@@ -205,7 +198,10 @@ GridCellMap CutCellBuilder::Build(ModelPart& root, const std::optional<Polygon>&
 
     const std::size_t nx = grid_.Nx(), ny = grid_.Ny();
     const double tol = tolerance_;
-    const double dx = grid_.Dx(), dy = grid_.Dy();
+    // Width plus height of a square, the scale of its round-off tolerances.
+    const auto extent = [&](std::size_t i, std::size_t j) {
+        return grid_.XLine(i + 1) - grid_.XLine(i) + grid_.YLine(j + 1) - grid_.YLine(j);
+    };
 
     // 1. Validate and normalize the solid.
     std::optional<Polygon> body;
@@ -244,7 +240,6 @@ GridCellMap CutCellBuilder::Build(ModelPart& root, const std::optional<Polygon>&
     GridCellMap map(nx, ny);
     NodeRegistry nodes(grid_, tol);
     std::vector<CellPlan> plans;
-    const double noise_area = tol * (dx + dy);
     for (std::size_t j = 0; j < ny; ++j) {
         for (std::size_t i = 0; i < nx; ++i) {
             const double x0 = grid_.XLine(i), x1 = grid_.XLine(i + 1), y0 = grid_.YLine(j), y1 = grid_.YLine(j + 1);
@@ -265,7 +260,7 @@ GridCellMap CutCellBuilder::Build(ModelPart& root, const std::optional<Polygon>&
                 std::erase_if(pieces, [&](const geometry::PolygonWithHoles& p) {
                     double a = signed_area(p.outer);
                     for (const Polygon& h : p.holes) a += signed_area(h);
-                    return a <= noise_area;
+                    return a <= tol * extent(i, j);
                 });
                 if (pieces.empty()) continue;  // fully solid square: no cell
                 if (pieces.size() > 1)
@@ -435,12 +430,12 @@ GridCellMap CutCellBuilder::Build(ModelPart& root, const std::optional<Polygon>&
     }
     for (std::size_t p = 0; p < plans.size(); ++p) {
         const CellPlan& c = plans[p];
-        if (norm(closure[p]) > 1e-12 * (dx + dy))
+        if (norm(closure[p]) > 1e-12 * extent(c.i, c.j))
             fail_square(c.i, c.j, "geometric closure violated: |sum A n| = " + num(norm(closure[p])));
         Polygon pts;
         for (NodeIndex k : c.ring) pts.push_back(nodes.Point(k));
         const double area = signed_area(pts);
-        if (std::fabs(area - c.clipped_area) > 1e-8 * dx * dy)
+        if (std::fabs(area - c.clipped_area) > 1e-8 * grid_.SquareArea(c.i, c.j))
             fail_square(c.i, c.j, "fluid area changes from " + num(c.clipped_area) + " to " + num(area) +
                                       " when vertices are merged at tolerance " + num(tol) +
                                       "; the geometry cannot be resolved reliably");
@@ -450,8 +445,9 @@ GridCellMap CutCellBuilder::Build(ModelPart& root, const std::optional<Polygon>&
     std::vector<std::size_t> rep(plans.size());
     std::iota(rep.begin(), rep.end(), std::size_t{0});
     if (merge_threshold_ > 0.0) {
-        const double square = grid_.SquareArea();
-        const auto small = [&](std::size_t p) { return plans[p].clipped_area < merge_threshold_ * square; };
+        const auto small = [&](std::size_t p) {
+            return plans[p].clipped_area < merge_threshold_ * grid_.SquareArea(plans[p].i, plans[p].j);
+        };
         std::vector<Vec2> wall(plans.size(), Vec2{0.0, 0.0});  // sum of A n over walls, into the solid
         std::vector<std::vector<std::size_t>> internal(plans.size());
         for (std::size_t k = 0; k < faces.size(); ++k) {

@@ -14,7 +14,7 @@ needs [XQuartz](https://www.xquartz.org).
 
 | Tab | What it does |
 |---|---|
-| 1. Case | Solver, flux, order, time integrator, CFL number, fluid, grid, solid, boundaries and initial flow, with a sketch. Drag the solid to move it, or draw one by clicking its corners. Below the sketch: Reynolds or Mach number, resolution, expected steps and warnings |
+| 1. Case | Solver, flux, order, time integrator, CFL number, fluid, grid (equal or stretched), solid, boundaries and initial flow, with a sketch. Drag the solid to move it, or draw one by clicking its corners. Below the sketch: Reynolds or Mach number, resolution, expected steps and warnings |
 | 2. Run | Live plot of `diagnostics.csv`, progress, time left, solver messages. Stop saves the state; Continue goes on from it |
 | 3. Results | Speed, pressure, Mach number, vorticity and more through time, streamlines. Click: value at a point. Drag: graph along that line. Graphs over time include drag and lift coefficients; two runs can be compared, and the data saved as CSV |
 
@@ -30,6 +30,7 @@ The GUI only writes and reads files; it never calls the solver code.
 |---|---|
 | `main.py` | The window; connects the three tabs |
 | `case_tab.py`, `solid_editor.py`, `widgets.py` | The form: `load()` config → form, `config()` form → config |
+| `grid_editor.py`, `grid.py` | Equal or stretched grid; the same grid lines as in the solver |
 | `sketch.py` | The drawing of the case; moving and drawing the solid |
 | `case_checks.py` | Reynolds and Mach number, resolution, warnings |
 | `run_tab.py` | Starts the solver in the background and follows its output |

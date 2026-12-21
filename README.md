@@ -34,7 +34,7 @@
 - Runs from a **JSON file** and writes **ParaView** files plus a CSV log with the force
   on the solid.
 - Is **verified** against exact and reference solutions (shock tube, oblique shock,
-  lid-driven cavity, cylinder drag) by tests that run on every push.
+  lid-driven cavity, cylinder drag, turbulent channel and flat plate) by tests that run on every push.
 
 ## Quick start
 
@@ -103,8 +103,9 @@ Each example folder has its config, a README explaining the physics, and figures
 
 ## Limitations
 
-Compressible: inviscid only. Incompressible: laminar only, explicit time stepping.
-Both: one solid polygon, single-threaded. Details in
+Compressible: inviscid only. Incompressible: explicit time stepping; the turbulence model
+needs y⁺ ≈ 1 at walls (no wall functions yet), so turbulent flow around a solid is limited
+to moderate Reynolds numbers. Both: one solid polygon, 2D. Details in
 [docs/design.md](docs/design.md#known-limitations).
 
 ## Status

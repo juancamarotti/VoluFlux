@@ -1,13 +1,16 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <optional>
 #include <string>
 
 #include "cfd/core/model.hpp"
 #include "cfd/fluid/compressible/ideal_gas.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
 #include "cfd/io/config_error.hpp"
+#include "cfd/io/checkpoint.hpp"
 #include "cfd/io/config_loader.hpp"
+#include "cfd/io/resume_log.hpp"
 #include "cfd/io/diagnostics.hpp"
 #include "cfd/io/diagnostics_writer.hpp"
 #include "cfd/io/vtk_writer.hpp"
@@ -171,6 +174,7 @@ void test_parse_incompressible() {
     CHECK(c.cfl == 0.5 && c.output.write_every == 10);
     CHECK(parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "pressure_tolerance": 1e-8, "max_pressure_iterations": 50})"))
               .incompressible.options.max_pressure_iterations == 50);
+    parse(with(R"("schema_version": 1,)", R"("schema_version": 1, "editor": {"anything": 1},)"));  // ignored
     using Pre = fluid::incompressible::IncompressibleOptions::PressurePreconditioner;
     CHECK(c.incompressible.options.preconditioner == Pre::Multigrid);
     CHECK(parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "preconditioner": "incomplete_cholesky"})"))
@@ -290,6 +294,46 @@ void test_solid_force() {
     CHECK_NEAR(d.force_y, 0.0, 1e-14);
 }
 
+void test_checkpoint_files() {
+    const std::filesystem::path file = std::filesystem::path(CFD_TEST_OUTPUT_DIR) / "checkpoint_test.bin";
+    std::filesystem::create_directories(file.parent_path());
+    std::filesystem::remove(file);
+    CHECK_THROWS_WITH("no saved state", io::Checkpoint(file));
+    std::ofstream(file) << "something else\n";
+    CHECK_THROWS_WITH("not a valid saved state", io::Checkpoint(file));
+
+    Model model;
+    ModelPart& fluid = model.CreateModelPart("Fluid");
+    fv::CutCellBuilder(fv::CartesianGrid{3, 2, 0.5, 0.5, {0.0, 0.0}}).Build(fluid, std::nullopt);
+    fluid::compressible::FluidSolution s(fluid), restored(fluid);
+    double value = 1.0 / 3.0;
+    for (CellId id : fluid.CellIds())
+        for (double& U : s.State(id)) U = value *= 1.1;
+    s.ResumeAt(0.1, 7);
+    io::Checkpoint(s, {{0.0, "a.vtu"}, {0.1, "b.vtu"}}).Write(file);
+    const io::Checkpoint read(file);
+    read.Restore(restored);
+    CHECK(read.Step() == 7 && read.WrittenSnapshots().size() == 2 && read.WrittenSnapshots()[1].second == "b.vtu");
+    CHECK(restored.Time() == 0.1 && restored.Step() == 7);
+    for (CellId id : fluid.CellIds()) CHECK(restored.State(id) == s.State(id));
+    fluid::incompressible::IncompressibleSolution other(fluid);
+    CHECK_THROWS_WITH("is from solver 'compressible_euler'", read.Restore(other));
+    Model model2;
+    ModelPart& finer = model2.CreateModelPart("Fluid");
+    fv::CutCellBuilder(fv::CartesianGrid{2, 3, 0.5, 0.5, {0.0, 0.0}}).Build(finer, std::nullopt);
+    fluid::compressible::FluidSolution foreign(finer);
+    CHECK_THROWS_WITH("another grid", read.Restore(foreign));
+    std::filesystem::resize_file(file, std::filesystem::file_size(file) - 8);
+    CHECK_THROWS_WITH("not a valid saved state", io::Checkpoint(file));
+
+    const std::filesystem::path log = file.parent_path() / "trim_test.csv";
+    std::ofstream(log) << "step,time\n0,0\n1,0.1\n2,0.2\n3,0.";
+    io::trim_log(log, 1);
+    std::ostringstream text;
+    text << std::ifstream(log).rdbuf();
+    CHECK(text.str() == "step,time\n0,0\n1,0.1\n");
+}
+
 int main() {
     cfd_test::run("parse valid", test_parse_valid);
     cfd_test::run("parse errors", test_parse_errors);
@@ -297,5 +341,6 @@ int main() {
     cfd_test::run("relative output", test_load_resolves_relative_output);
     cfd_test::run("writers", test_writers);
     cfd_test::run("solid force", test_solid_force);
+    cfd_test::run("checkpoint files", test_checkpoint_files);
     return cfd_test::summary("test_io");
 }

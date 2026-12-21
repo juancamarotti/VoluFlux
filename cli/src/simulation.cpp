@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,12 +19,24 @@
 #include "cfd/fluid/incompressible/incompressible_solver.hpp"
 #include "cfd/fv/boundary_tags.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
+#include "cfd/io/checkpoint.hpp"
 #include "cfd/io/diagnostics_evaluator.hpp"
 #include "cfd/io/diagnostics_writer.hpp"
+#include "cfd/io/resume_log.hpp"
 #include "cfd/io/vtk_writer.hpp"
 
 namespace cfd::cli {
 namespace {
+
+/// @brief Set by request_stop(), read between the steps.
+volatile std::sig_atomic_t stop_requested = 0;
+
+constexpr const char* kCheckpointFile = "checkpoint.bin";
+
+/// @brief Text at the end of a run that was stopped by request_stop().
+void log_stopped(std::size_t step, double time, std::ostream& log) {
+    log << "stopped: step " << step << ", t = " << time << "; continue with --continue\n";
+}
 
 /// @brief Fluid fractions below this trigger a small-cell warning.
 constexpr double kSmallCellFraction = 0.1;
@@ -103,7 +117,7 @@ void log_limiting_cell(const ModelPart& fluid, const fv::CartesianGrid& grid, do
 
 /// @brief Run the incompressible Navier-Stokes solver on `fluid`.
 void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const fv::CartesianGrid& grid,
-                        std::ostream& log) {
+                        bool resume, std::ostream& log) {
     namespace inc = fluid::incompressible;
     inc::IncompressibleBoundaries boundaries = cfg.incompressible.boundaries;
     boundaries.SetWall(std::string(fv::tags::kSolidWall), {0.0, 0.0});
@@ -117,18 +131,25 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
             << " wall face(s) of non-convex cut cells use the distance to the wall segment\n";
 
     inc::IncompressibleSolution solution(fluid);
-    for (CellId id : fluid.CellIds()) solution.Velocity(id) = cfg.incompressible.initial_velocity;
-    const inc::ProjectionResult init = solver.Initialize(solution);
-    log << "initial projection: max divergence " << init.max_divergence_before << " -> " << init.max_divergence_after
-        << " in " << init.iterations << " pressure iterations\n";
-
     const auto& out = cfg.output.directory;
     std::filesystem::create_directories(out);
-    std::ofstream csv(out / "diagnostics.csv");
+    std::vector<std::pair<double, std::string>> snapshots;
+    inc::ProjectionResult init{};
+    if (resume) {
+        const io::Checkpoint saved(out / kCheckpointFile);
+        saved.Restore(solution);
+        snapshots = saved.WrittenSnapshots();
+        io::trim_log(out / "diagnostics.csv", saved.Step());
+        log << "continuing at step " << solution.Step() << ", t = " << solution.Time() << "\n";
+    } else {
+        for (CellId id : fluid.CellIds()) solution.Velocity(id) = cfg.incompressible.initial_velocity;
+        init = solver.Initialize(solution);
+        log << "initial projection: max divergence " << init.max_divergence_before << " -> "
+            << init.max_divergence_after << " in " << init.iterations << " pressure iterations\n";
+    }
+    std::ofstream csv(out / "diagnostics.csv", resume ? std::ios::app : std::ios::out);
     if (!csv) throw std::runtime_error((out / "diagnostics.csv").string() + ": cannot open for writing");
     csv.precision(12);
-    csv << "step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy,"
-           "pressure_force_x,pressure_force_y,viscous_force_x,viscous_force_y\n";
     const double rho = cfg.incompressible.options.density;
     const auto kinetic_energy = [&] {
         const auto u = solution.VelocityField().Values();
@@ -141,20 +162,25 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
         const inc::WallForce f = solver.SolidForce(solution);
         csv << ',' << f.pressure[0] << ',' << f.pressure[1] << ',' << f.viscous[0] << ',' << f.viscous[1] << '\n';
     };
-    csv << "0,0,0," << init.iterations << ',' << 0 << ',' << init.max_divergence_after << ',' << kinetic_energy();
-    write_force();
+    if (!resume) {
+        csv << "step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy,"
+               "pressure_force_x,pressure_force_y,viscous_force_x,viscous_force_y\n";
+        csv << "0,0,0," << init.iterations << ',' << 0 << ',' << init.max_divergence_after << ',' << kinetic_energy();
+        write_force();
+    }
 
     std::vector<double> divergence(fluid.CellIds().size());
-    std::vector<std::pair<double, std::string>> snapshots;
     const auto write_snapshot = [&] {
         solver.Projection().Divergence(solution.FaceVelocityField().Values(), divergence);
         const std::string name = snapshot_name(solution.Step());
         io::write_vtu(out / name, fluid, solution, divergence, grid.SquareArea());
         snapshots.emplace_back(solution.Time(), name);
         io::write_pvd(out / "run.pvd", snapshots);
+        csv.flush();
+        io::Checkpoint(solution, snapshots).Write(out / kCheckpointFile);
     };
-    write_snapshot();
-    std::size_t last_written = 0;
+    if (!resume) write_snapshot();
+    std::size_t last_written = solution.Step();
 
     CellId limiting = 0;
     const double dt0 = solver.EstimateDt(solution, cfg.cfl, &limiting);
@@ -164,7 +190,7 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
     const double end = cfg.end_time;
     std::size_t total_iterations = 0;
     double worst_divergence = 0.0;
-    while (end - solution.Time() > 1e-12 * end) {
+    while (end - solution.Time() > 1e-12 * end && !stop_requested) {
         // Equal steps to the end time: a much shorter last step would disturb the pressure.
         const double remaining = end - solution.Time(), limit = solver.EstimateDt(solution, cfg.cfl);
         const double dt = remaining < 100.0 * limit ? remaining / std::ceil(remaining / limit) : limit;
@@ -184,6 +210,7 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
     }
     if (last_written != solution.Step()) timer.Output(write_snapshot);
     timer.Log(log);
+    if (stop_requested) return log_stopped(solution.Step(), solution.Time(), log);
     if (!csv) throw std::runtime_error((out / "diagnostics.csv").string() + ": write failed");
     log << "finished: " << solution.Step() << " steps, t = " << solution.Time() << ", " << total_iterations
         << " pressure iterations, largest divergence " << worst_divergence << ", " << snapshots.size()
@@ -191,34 +218,46 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
 }
 
 /// @brief Run the compressible Euler solver on `fluid`.
-void run_compressible(const io::RunConfig& cfg, ModelPart& fluid, const fv::CartesianGrid& grid, std::ostream& log) {
+void run_compressible(const io::RunConfig& cfg, ModelPart& fluid, const fv::CartesianGrid& grid, bool resume,
+                      std::ostream& log) {
     fluid::compressible::BoundarySettings boundaries;
     for (const auto& [tag, type] : cfg.boundaries) boundaries.Set(tag, type);
     if (cfg.farfield) boundaries.SetFarfieldState(*cfg.farfield);
     fluid::compressible::CompressibleEulerSolver solver(fluid, cfg.gamma, boundaries, cfg.solver);
 
     fluid::compressible::FluidSolution solution(fluid);
+    const auto& out = cfg.output.directory;
+    std::filesystem::create_directories(out);
+    std::vector<std::pair<double, std::string>> snapshots;
+    if (resume) {
+        const io::Checkpoint saved(out / kCheckpointFile);
+        saved.Restore(solution);
+        snapshots = saved.WrittenSnapshots();
+        io::trim_log(out / "diagnostics.csv", saved.Step());
+        log << "continuing at step " << solution.Step() << ", t = " << solution.Time() << "\n";
+    }
     for (CellId id : fluid.CellIds()) {
+        if (resume) break;
         fluid::compressible::Primitive w = cfg.initial.state;
         if (cfg.initial.type == io::RunConfig::InitialType::RiemannX)
             w = fluid.GetCell(id).Centroid()[0] < cfg.initial.x_split ? cfg.initial.left : cfg.initial.right;
         solution.State(id) = fluid::compressible::to_conserved(w, cfg.gamma);
     }
 
-    const auto& out = cfg.output.directory;
-    std::filesystem::create_directories(out);
     const io::DiagnosticsEvaluator evaluator(fluid, cfg.gamma, cfg.solver.wall_pressure);
-    io::DiagnosticsWriter diagnostics(out / "diagnostics.csv");
-    std::vector<std::pair<double, std::string>> snapshots;
+    io::DiagnosticsWriter diagnostics(out / "diagnostics.csv", resume);
     const auto write_snapshot = [&] {
         const std::string name = snapshot_name(solution.Step());
         io::write_vtu(out / name, fluid, solution, cfg.gamma, grid.SquareArea());
         snapshots.emplace_back(solution.Time(), name);
         io::write_pvd(out / "run.pvd", snapshots);
+        io::Checkpoint(solution, snapshots).Write(out / kCheckpointFile);
     };
-    diagnostics.Append(0, 0.0, 0.0, evaluator.Evaluate(solution));
-    write_snapshot();
-    std::size_t last_written = 0;
+    if (!resume) {
+        diagnostics.Append(0, 0.0, 0.0, evaluator.Evaluate(solution));
+        write_snapshot();
+    }
+    std::size_t last_written = solution.Step();
 
     CellId limiting = 0;
     const double dt0 = solver.EstimateDt(solution, cfg.cfl, &limiting);
@@ -227,7 +266,7 @@ void run_compressible(const io::RunConfig& cfg, ModelPart& fluid, const fv::Cart
     RunTimer timer;
     const double end = cfg.end_time;
     std::size_t total_retries = 0;
-    while (end - solution.Time() > 1e-12 * end) {
+    while (end - solution.Time() > 1e-12 * end && !stop_requested) {
         const double dt = std::min(end - solution.Time(), solver.EstimateDt(solution, cfg.cfl));
         const fluid::compressible::StepResult r = solver.Advance(solution, dt);
         total_retries += r.retries;
@@ -245,13 +284,16 @@ void run_compressible(const io::RunConfig& cfg, ModelPart& fluid, const fv::Cart
     }
     if (last_written != solution.Step()) timer.Output(write_snapshot);
     timer.Log(log);
+    if (stop_requested) return log_stopped(solution.Step(), solution.Time(), log);
     log << "finished: " << solution.Step() << " steps, t = " << solution.Time() << ", " << total_retries
         << " retries, " << snapshots.size() << " snapshots in " << out.string() << "\n";
 }
 
 }  // namespace
 
-void run_simulation(const io::RunConfig& cfg, std::ostream& log) {
+void request_stop() noexcept { stop_requested = 1; }
+
+void run_simulation(const io::RunConfig& cfg, std::ostream& log, bool resume) {
     const fv::CartesianGrid grid(cfg.mesh.nx, cfg.mesh.ny, cfg.mesh.dx, cfg.mesh.dy, cfg.mesh.origin);
     Model model;
     ModelPart& fluid = model.CreateModelPart("Fluid");
@@ -259,9 +301,9 @@ void run_simulation(const io::RunConfig& cfg, std::ostream& log) {
     const fv::GridCellMap map = builder.Build(fluid, cfg.solid);
     log_mesh(fluid, grid, map, log);
     if (cfg.solver_type == io::RunConfig::SolverType::IncompressibleNavierStokes)
-        run_incompressible(cfg, fluid, grid, log);
+        run_incompressible(cfg, fluid, grid, resume, log);
     else
-        run_compressible(cfg, fluid, grid, log);
+        run_compressible(cfg, fluid, grid, resume, log);
 }
 
 }  // namespace cfd::cli

@@ -65,6 +65,12 @@ public:
     /// @brief Model part the solution belongs to.
     const ModelPart& Part() const noexcept { return *part_; }
 
+    /// @brief Set time and step count of a restored state (continuing a stopped run).
+    void ResumeAt(double time, std::size_t step) noexcept {
+        time_ = time;
+        step_ = step;
+    }
+
 private:
     friend class IncompressibleSolver;
 

@@ -93,6 +93,15 @@ endforeach()
 # Inspect the exported example snapshots (needs Python 3, standard library only).
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  # A stopped and continued run gives the same output (needs POSIX signals).
+  if(UNIX)
+    foreach(config data/channel_obstacle.json ../examples/compressible/obstacle/obstacle.json)
+      get_filename_component(name ${config} NAME_WE)
+      add_test(NAME cli_continue_${name}
+               COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/check_continue.py $<TARGET_FILE:cfd_playground>
+                       ${CMAKE_CURRENT_SOURCE_DIR}/${config} ${CMAKE_CURRENT_BINARY_DIR}/continue_${name})
+    endforeach()
+  endif()
   # example | expected fluid area (domain minus solid)
   foreach(entry "uniform|0.5" "sod_shock_tube|0.01" "obstacle|0.473")
     string(REPLACE "|" ";" parts "${entry}")

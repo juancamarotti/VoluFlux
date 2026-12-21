@@ -29,7 +29,7 @@ API documentation (needs Doxygen): `cmake --build build --target docs`, then ope
 ## Command line
 
 ```sh
-./build/cfd_playground run <config.json> [--output-dir <dir>] [--threads <n>]
+./build/cfd_playground run <config.json> [--output-dir <dir>] [--threads <n>] [--continue]
 ./build/cfd_playground --help
 ```
 
@@ -39,6 +39,12 @@ but not the results: the output is identical for every number of threads. Loops 
 fewer than 2048 cells or faces use one thread, so small grids gain nothing. Exit status: 0 success, 1
 invalid configuration or failed run, 2 usage error. With a multi-configuration
 generator (Visual Studio) the executable is in `build/<Config>/cfd_playground.exe`.
+
+With every snapshot the complete state is saved in `checkpoint.bin`. Ctrl+C (or
+`SIGTERM`) ends the run after the current step and saves the state; a second Ctrl+C ends
+it at once. `--continue` resumes from `checkpoint.bin` in the output directory and gives
+exactly the output of an uninterrupted run. Grid, solid and solver type must be the same;
+the end time may be later.
 
 ## Configuration
 
@@ -56,6 +62,7 @@ Unknown keys and unknown names are rejected with the JSON path of the entry, e.g
 | `boundaries` | `left`, `right`, `bottom`, `top`: `transmissive`, `slip_wall`, `farfield` or `characteristic`. Solid walls are always slip walls. `farfield` and `characteristic` sides need `boundaries.farfield` = {`rho`, `velocity`, `pressure`}, the free-stream state. Use `characteristic` for subsonic far fields (airfoils), `farfield` for supersonic inflow |
 | `time` | `end`; optional `cfl` in (0, 1] (default 0.4) |
 | `output` | `directory` (relative to the config file), `write_every` (steps) |
+| `editor` | optional, ignored by the solver: the [GUI](../gui/README.md) stores the shape of the solid here |
 
 ### Incompressible runs
 
@@ -81,6 +88,7 @@ In the output directory:
   `cell_kind` (0 regular, 1 cut).
   Incompressible runs write `velocity`, `pressure`, `divergence` (per unit area, from
   the face velocities) and the same cell information.
+- `checkpoint.bin`: the state at the last snapshot, for `--continue`.
 - `run.pvd`: open this in ParaView to step through the snapshots.
 - `diagnostics.csv`: `step,time,dt,min_density,min_pressure,total_mass,force_x,force_y`.
   The force is the gas pressure on the solid, `Σ_walls p* n A`, with `n` pointing into

@@ -1,6 +1,8 @@
 add_library(cfd_io
   src/config_loader.cpp
   src/vtk_writer.cpp
+  src/checkpoint.cpp
+  src/resume_log.cpp
   src/diagnostics.cpp
   src/diagnostics_evaluator.cpp
   src/diagnostics_writer.cpp

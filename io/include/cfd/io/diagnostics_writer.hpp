@@ -15,9 +15,11 @@ namespace cfd::io {
 ///        Rows are flushed immediately, so the file is usable after a failure.
 class DiagnosticsWriter {
 public:
-    /// @brief Create (truncate) the file and write the header.
+    /// @brief Create (truncate) the file and write the header, or append to an existing file.
+    /// @param file The CSV file.
+    /// @param append True to continue an existing file (see trim_log()).
     /// @throws std::runtime_error if the file cannot be opened.
-    explicit DiagnosticsWriter(const std::filesystem::path& file);
+    explicit DiagnosticsWriter(const std::filesystem::path& file, bool append = false);
 
     /// @brief Append one row; `dt` is the accepted step (0 for the initial row).
     /// @throws std::runtime_error if writing fails.

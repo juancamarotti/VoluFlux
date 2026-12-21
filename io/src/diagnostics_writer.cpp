@@ -5,9 +5,11 @@
 
 namespace cfd::io {
 
-DiagnosticsWriter::DiagnosticsWriter(const std::filesystem::path& file) : out_(file) {
+DiagnosticsWriter::DiagnosticsWriter(const std::filesystem::path& file, bool append)
+    : out_(file, append ? std::ios::app : std::ios::out) {
     if (!out_) throw std::runtime_error(file.string() + ": cannot open for writing");
     out_.precision(std::numeric_limits<double>::max_digits10);
+    if (append) return;
     out_ << "step,time,dt,min_density,min_pressure,total_mass,force_x,force_y\n" << std::flush;
 }
 

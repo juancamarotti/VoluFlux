@@ -17,7 +17,8 @@ class CompressibleEulerSolver;
 /// Bound to one root model part with frozen topology; the part must outlive
 /// the solution. All states start as zero (inadmissible) and must be
 /// initialized through State() before the first step. Time and step advance
-/// only through CompressibleEulerSolver::Advance, after an accepted update.
+/// through CompressibleEulerSolver::Advance, after an accepted update, or
+/// through ResumeAt() when a stopped run continues.
 class FluidSolution {
 public:
     /// @brief Zero-initialized solution over all cells of `fluid`.
@@ -37,6 +38,12 @@ public:
 
     double Time() const noexcept { return time_; }        ///< Simulated time.
     std::size_t Step() const noexcept { return step_; }   ///< Accepted steps so far.
+
+    /// @brief Set time and step count of a restored state (continuing a stopped run).
+    void ResumeAt(double time, std::size_t step) noexcept {
+        time_ = time;
+        step_ = step;
+    }
 
 private:
     friend class CompressibleEulerSolver;

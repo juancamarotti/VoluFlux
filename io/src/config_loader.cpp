@@ -262,7 +262,7 @@ RunConfig parse_run_config(const std::string& json_text, const std::filesystem::
         throw ConfigError(std::string("invalid JSON: ") + e.what());
     }
     require_object(root, "", {"schema_version", "application", "solver", "mesh", "geometry", "gas", "initial",
-                              "boundaries", "time", "output"});
+                              "boundaries", "time", "output", "editor"});
     RunConfig cfg;
 
     const json& version = *member(root, "", "schema_version");

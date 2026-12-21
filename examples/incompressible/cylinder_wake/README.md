@@ -56,6 +56,12 @@ Both drag coefficients and the Strouhal number lie inside the reference interval
 The steady lift, a small difference of large forces, is 2 % below its interval. The
 lift amplitude at Re = 100 is the least accurate value, 4.5 % above its interval.
 
+**Finer grid.** `cylinder_re100_stretched.json` has 40 cells per diameter at the cylinder and
+larger squares elsewhere, 31,959 cells in all. It gives a maximum drag of 3.230, a maximum
+lift of 1.003 and a Strouhal number of 0.302, all inside the intervals. Equal squares of that
+size (4.5 times more cells) give 3.226, 1.003 and 0.302. The run needs 48,315 steps
+(44 minutes on 8 threads of a busy machine).
+
 ![Re = 20: speed and vorticity](cylinder_re20.png)
 
 Re = 20: speed (top) and vorticity (bottom) of the steady flow.

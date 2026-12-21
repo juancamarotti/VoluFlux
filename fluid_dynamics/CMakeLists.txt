@@ -18,6 +18,8 @@ add_library(cfd_fluid_dynamics
   incompressible/src/algebraic_multigrid.cpp
   incompressible/src/conjugate_gradient.cpp
   incompressible/src/pressure_projection.cpp
+  incompressible/src/spalart_allmaras.cpp
+  incompressible/src/wall_distance.cpp
   incompressible/src/incompressible_solver.cpp
 )
 add_library(cfd::fluid_dynamics ALIAS cfd_fluid_dynamics)

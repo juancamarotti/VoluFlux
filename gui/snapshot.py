@@ -80,10 +80,13 @@ class Snapshot:
     def quantities(self):
         names = ["speed", "velocity x", "velocity y", "pressure"]
         names += ["density", "Mach number"] if "density" in self.fields else ["divergence"]
+        names += ["eddy viscosity"] if "eddy_viscosity" in self.fields else []
         return names + ["vorticity"]
 
     def quantity(self, name, gamma=1.4):
         u, v = self.fields["velocity"][:, 0], self.fields["velocity"][:, 1]
+        if name == "eddy viscosity":
+            return self.fields["eddy_viscosity"]
         if name == "speed":
             return np.hypot(u, v)
         if name == "velocity x":

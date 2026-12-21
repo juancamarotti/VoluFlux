@@ -210,7 +210,7 @@ void parse_incompressible(const json& root, RunConfig& cfg) {
     const json& solver = root.at("solver");
     require_object(solver, "solver",
                    {"type", "density", "viscosity", "pressure_tolerance", "max_pressure_iterations", "preconditioner",
-                    "convection", "integrator"});
+                    "convection", "integrator", "turbulence", "inflow_turbulence"});
     fluid::incompressible::IncompressibleOptions& opt = cfg.incompressible.options;
     opt.density = positive(*member(solver, "solver", "density"), "solver.density");
     opt.viscosity = number(*member(solver, "solver", "viscosity"), "solver.viscosity");
@@ -235,6 +235,15 @@ void parse_incompressible(const json& root, RunConfig& cfg) {
                              : Options::TimeIntegrator::SspRk2;
     if (opt.convection == Options::Convection::Linear && opt.integrator != Options::TimeIntegrator::SspRk2)
         fail("solver.convection", "'linear' needs integrator 'ssp_rk2' (forward Euler is unstable with it)");
+
+    if (solver.contains("turbulence"))
+        opt.turbulence = choice(solver.at("turbulence"), "solver.turbulence", {"none", "spalart_allmaras"}) == 0
+                             ? Options::Turbulence::None
+                             : Options::Turbulence::SpalartAllmaras;
+    if (solver.contains("inflow_turbulence"))
+        opt.inflow_turbulence = positive(solver.at("inflow_turbulence"), "solver.inflow_turbulence");
+    if (opt.turbulence != Options::Turbulence::None && !(opt.viscosity > 0.0))
+        fail("solver.viscosity", "must be greater than 0 with a turbulence model");
 
     const json& init = *member(root, "", "initial");
     require_object(init, "initial", {"type", "velocity"});

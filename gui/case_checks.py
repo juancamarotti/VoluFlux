@@ -87,6 +87,20 @@ def reynolds_number(config):
     return speed * length / viscosity if viscosity > 0 else math.inf
 
 
+def is_turbulent(config):
+    return config["solver"].get("turbulence", "none") != "none"
+
+
+def wall_y_plus(config):
+    """Rough y⁺ of the first cell centre, from the friction of a turbulent boundary layer on a flat plate."""
+    _, speed, _ = reference(config)
+    reynolds = reynolds_number(config)
+    if speed <= 0 or not math.isfinite(reynolds):
+        return 0.0
+    friction_speed = speed * math.sqrt(0.5 * 0.059 * reynolds**-0.2)
+    return 0.5 * min(smallest_square(config)) * friction_speed / config["solver"]["viscosity"]
+
+
 def estimated_steps(config):
     """Steps to the end time on uncut squares; cut cells and faster flow need more."""
     solver = config["solver"]
@@ -121,6 +135,8 @@ def expectation(config):
         if mach > 0.7:
             return "Close to the speed of sound: the flow may become supersonic beside the solid."
         return "Subsonic: smooth flow, pressure waves leave through the sides."
+    if is_turbulent(config):
+        return "Average turbulent flow: small vortices are modelled, not shown."
     if not config["geometry"]:
         return ""
     reynolds = reynolds_number(config)
@@ -141,7 +157,7 @@ def facts(config):
     if is_stretched(config["mesh"]):
         dx, dy = smallest_square(config)
         equal = (x1 - x0) / dx * (y1 - y0) / dy
-        lines[0] += f" ({len(xs) - 1} × {len(ys) - 1}; {equal / squares:.2g} times fewer than equal squares this small)"
+        lines[0] += f" ({len(xs) - 1} × {len(ys) - 1}; {float(f'{equal / squares:.2g}'):,.4g} times fewer than equal squares this small)"
     _, speed, length = reference(config)
     if config["solver"]["type"] == GAS:
         mach = mach_number(config)
@@ -150,6 +166,8 @@ def facts(config):
     else:
         reynolds = reynolds_number(config)
         lines.append(f"Reynolds number {reynolds:.4g}  (speed {speed:.3g} × length {length:.3g} / viscosity)")
+        if is_turbulent(config):
+            lines.append(f"First cell at a wall: y⁺ about {wall_y_plus(config):.2g}")
     box = solid_box(config)
     if box:
         lines.append(f"Squares across the solid: {cells_across(config, box):.3g}")
@@ -206,7 +224,13 @@ def warnings(config):
         if speed == 0:
             found.append("Nothing moves: set an inflow, a moving wall or an initial velocity.")
         reynolds = reynolds_number(config)
-        if speed > 0 and math.isfinite(reynolds) and length / math.sqrt(reynolds) < max(smallest_square(config)):
+        if is_turbulent(config):
+            if wall_y_plus(config) > 5:
+                found.append("The turbulence model needs y⁺ of about 1 at the walls: use a stretched grid with "
+                             f"squares {wall_y_plus(config):.2g} times smaller there.")
+            if reynolds < 5000:
+                found.append("A flow at this low Reynolds number is usually laminar: no turbulence model is needed.")
+        elif speed > 0 and math.isfinite(reynolds) and length / math.sqrt(reynolds) < max(smallest_square(config)):
             found.append("The layer of slow fluid at the walls is thinner than a square: use a finer or "
                          "stretched grid, or a lower Reynolds number.")
     steps = estimated_steps(config)

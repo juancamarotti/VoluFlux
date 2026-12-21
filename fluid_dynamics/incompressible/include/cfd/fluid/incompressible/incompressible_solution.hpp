@@ -58,6 +58,12 @@ public:
     /// @copydoc FaceVelocityField()
     const FaceField<double>& FaceVelocityField() const noexcept { return face_velocity_; }
 
+    /// @brief Working variable ν̃ of the turbulence model in `CellIds()` order
+    ///        (0 without a model).
+    CellField<double>& TurbulenceField() noexcept { return turbulence_; }
+    /// @copydoc TurbulenceField()
+    const CellField<double>& TurbulenceField() const noexcept { return turbulence_; }
+
     /// @brief Simulated time.
     double Time() const noexcept { return time_; }
     /// @brief Number of completed steps.
@@ -78,6 +84,7 @@ private:
     CellField<Vec2> velocity_;
     CellField<double> pressure_;
     FaceField<double> face_velocity_;
+    CellField<double> turbulence_;
     double time_ = 0.0;
     std::size_t step_ = 0;
 };

@@ -40,11 +40,14 @@ TIPS = {
     "Grid": "More squares show finer details. Twice as many in x and y takes about 8 times longer.\n"
             "A stretched grid has small squares only where they are needed.",
     "Wall pressure": "Pressure on the solid. The exact one is more accurate, above all with linear reconstruction.",
+    "Turbulence model": "None: every vortex must fit on the grid. Spalart-Allmaras: the average effect of turbulence\n"
+                        "at high Reynolds number. It needs very small squares at the walls (y⁺ about 1).",
+    "Turbulence of the inflow": "Model variable of the entering fluid divided by the viscosity; 3 to 5 is usual.",
     "Pressure solver": "Changes the speed only. Multigrid is much faster on fine grids.",
     "Merge cells smaller than": "Tiny cut cells are joined to a neighbour, so they do not slow down the run.",
     "Type": "Two states: a shock tube, with a jump between the left and the right.",
 }
-ADVANCED = ("Wall pressure", "Pressure solver", "Merge cells smaller than")
+ADVANCED = ("Wall pressure", "Turbulence of the inflow", "Pressure solver", "Merge cells smaller than")
 
 
 class CaseTab(QtWidgets.QWidget):
@@ -76,6 +79,8 @@ class CaseTab(QtWidgets.QWidget):
         self.reconstruction = Choice({"constant": "Constant (1st order)", "linear": "Linear (2nd order)"})
         self.wall_pressure = Choice({"reflected": "Reflected state", "exact": "Exact Riemann solution"})
         self.convection = Choice({"upwind": "Upwind (1st order)", "linear": "Linear (2nd order)"})
+        self.turbulence = Choice({"none": "None", "spalart_allmaras": "Spalart-Allmaras"})
+        self.inflow_turbulence = Number("Turbulence of the inflow", 3.0)
         self.preconditioner = Choice({"multigrid": "Multigrid", "incomplete_cholesky": "Incomplete Cholesky"})
         self.integrator = Choice(INTEGRATORS)
         self.cfl, self.end = Number("CFL number", 0.4), Number("End time", 1.0)
@@ -105,6 +110,8 @@ class CaseTab(QtWidgets.QWidget):
             ("Numerical method", [
                 ("Solver", self.solver, None), ("Flux", self.flux, GAS), ("Reconstruction", self.reconstruction, GAS),
                 ("Wall pressure", self.wall_pressure, GAS), ("Convection", self.convection, LIQUID),
+                ("Turbulence model", self.turbulence, LIQUID),
+                ("Turbulence of the inflow", self.inflow_turbulence, LIQUID),
                 ("Pressure solver", self.preconditioner, LIQUID), ("Time integrator", self.integrator, None),
                 ("Time step: CFL number", self.cfl, None), ("End time", self.end, None),
                 ("Save a picture every", row(self.write_every, "steps"), None)]),
@@ -205,6 +212,7 @@ class CaseTab(QtWidgets.QWidget):
         two_states = self.initial.value() == "riemann_x"
         needs_farfield = any(s.kind.value() in ("farfield", "characteristic") for s in self.sides.values())
         hidden = {self.farfield: not needs_farfield, self.initial_state: two_states, self.x_split: not two_states,
+                  self.inflow_turbulence: self.turbulence.value() == "none",
                   self.state_left: not two_states, self.state_right: not two_states}
         for widget, (label, only) in self.rows.items():
             visible = only in (None, solver) and not hidden.get(widget, False)
@@ -246,7 +254,10 @@ class CaseTab(QtWidgets.QWidget):
                 boundaries["farfield"] = self.farfield.value()
         else:
             solver.update(density=self.density.value(), viscosity=self.viscosity.value(),
-                          convection=self.convection.value(), preconditioner=self.preconditioner.value())
+                          convection=self.convection.value(), preconditioner=self.preconditioner.value(),
+                          turbulence=self.turbulence.value())
+            if self.turbulence.value() != "none":
+                solver["inflow_turbulence"] = self.inflow_turbulence.value()
             config["initial"] = {"type": "uniform", "velocity": self.initial_velocity.value()}
         solver["integrator"] = "ssp_rk2" if self.second_order() else self.integrator.value()
         config["boundaries"] = boundaries
@@ -288,6 +299,8 @@ class CaseTab(QtWidgets.QWidget):
             self.viscosity.set(solver.pop("viscosity"))
             self.convection.set(solver.pop("convection", "upwind"))
             self.preconditioner.set(solver.pop("preconditioner", "multigrid"))
+            self.turbulence.set(solver.pop("turbulence", "none"))
+            self.inflow_turbulence.set(solver.pop("inflow_turbulence", 3.0))
             self.initial_velocity.set(initial["velocity"])
         self.extra = solver  # what is left, for example pressure_tolerance
         for side, widget in self.sides.items():

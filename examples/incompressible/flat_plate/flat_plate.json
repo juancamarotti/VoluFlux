@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "application": "fluid_dynamics",
+  "solver": {"type": "incompressible_navier_stokes", "density": 1.0, "viscosity": 2e-7,
+             "convection": "linear", "integrator": "ssp_rk2",
+             "turbulence": "spalart_allmaras", "inflow_turbulence": 3},
+  "mesh": {
+    "x": {"from": 0, "to": 1.1, "size": 0.002, "growth": 1.15, "max_size": 0.03, "fine": [[0, 0]]},
+    "y": {"from": 0, "to": 0.3, "size": 1e-5, "growth": 1.15, "max_size": 0.03, "fine": [[0, 0]]}
+  },
+  "geometry": null,
+  "initial": {"type": "uniform", "velocity": [1.0, 0.0]},
+  "boundaries": {
+    "left": {"type": "inflow", "profile": "uniform", "velocity": [1.0, 0.0]},
+    "right": "outflow",
+    "top": "outflow",
+    "bottom": "no_slip_wall"
+  },
+  "time": {"end": 2.5, "cfl": 0.8},
+  "output": {"directory": "out", "write_every": 5000}
+}

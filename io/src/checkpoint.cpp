@@ -48,6 +48,9 @@ Checkpoint::Checkpoint(const fluid::incompressible::IncompressibleSolution& solu
     for (const Vec2& v : u) values_.insert(values_.end(), v.begin(), v.end());
     values_.insert(values_.end(), p.begin(), p.end());
     values_.insert(values_.end(), q.begin(), q.end());
+    // The turbulence variable only if a model uses it.
+    const auto t = solution.TurbulenceField().Values();
+    if (std::any_of(t.begin(), t.end(), [](double v) { return v != 0.0; })) values_.insert(values_.end(), t.begin(), t.end());
 }
 
 Checkpoint::Checkpoint(const std::filesystem::path& file) {
@@ -105,7 +108,10 @@ void Checkpoint::Restore(fluid::incompressible::IncompressibleSolution& solution
     const auto u = solution.VelocityField().Values();
     const auto p = solution.PressureField().Values();
     const auto q = solution.FaceVelocityField().Values();
-    Require(kIncompressible, solution.Part(), 2 * u.size() + p.size() + q.size());
+    const auto t = solution.TurbulenceField().Values();
+    const std::size_t laminar = 2 * u.size() + p.size() + q.size();
+    const bool turbulent = values_.size() == laminar + t.size();
+    Require(kIncompressible, solution.Part(), turbulent ? values_.size() : laminar);
     const double* value = values_.data();
     for (Vec2& v : u) {
         std::copy_n(value, 2, v.begin());
@@ -113,6 +119,10 @@ void Checkpoint::Restore(fluid::incompressible::IncompressibleSolution& solution
     }
     std::copy_n(value, p.size(), p.begin());
     std::copy_n(value + p.size(), q.size(), q.begin());
+    if (turbulent)
+        std::copy_n(value + p.size() + q.size(), t.size(), t.begin());
+    else
+        std::fill(t.begin(), t.end(), 0.0);
     solution.ResumeAt(time_, step_);
 }
 

@@ -204,6 +204,16 @@ void test_parse_incompressible() {
 
     CHECK_THROWS_WITH("solver.density: missing required entry", parse(with(R"("density": 2.0, )", "")));
     CHECK_THROWS_WITH("solver.viscosity: must not be negative", parse(with("0.05", "-1.0")));
+    using Turbulence = fluid::incompressible::IncompressibleOptions::Turbulence;
+    CHECK(c.incompressible.options.turbulence == Turbulence::None);
+    const io::RunConfig turbulent =
+        parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "turbulence": "spalart_allmaras", "inflow_turbulence": 5})"));
+    CHECK(turbulent.incompressible.options.turbulence == Turbulence::SpalartAllmaras &&
+          turbulent.incompressible.options.inflow_turbulence == 5.0);
+    CHECK_THROWS_WITH("solver.turbulence: unknown value 'k_epsilon'",
+                      parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.05, "turbulence": "k_epsilon"})")));
+    CHECK_THROWS_WITH("solver.viscosity: must be greater than 0 with a turbulence model",
+                      parse(with(R"("viscosity": 0.05})", R"("viscosity": 0.0, "turbulence": "spalart_allmaras"})")));
     CHECK_THROWS_WITH("solver.flux: unknown key", parse(with(R"("density": 2.0)", R"("density": 2.0, "flux": "hllc")")));
     CHECK_THROWS_WITH("gas: only allowed with solver.type 'compressible_euler'",
                       parse(with(R"("initial")", R"("gas": {"gamma": 1.4}, "initial")")));

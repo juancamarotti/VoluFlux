@@ -39,10 +39,11 @@ void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const 
 /// @param solution Velocity and pressure on `fluid`.
 /// @param divergence Divergence per cell, in `fluid.CellIds()` order.
 /// @param grid Background grid of `fluid` (for the fluid fraction).
+/// @param eddy_viscosity Per cell, in the same order; empty: not written.
 /// @throws std::runtime_error if the file cannot be written.
 void write_vtu(const std::filesystem::path& file, const ModelPart& fluid,
                const fluid::incompressible::IncompressibleSolution& solution, std::span<const double> divergence,
-               const fv::CartesianGrid& grid);
+               const fv::CartesianGrid& grid, std::span<const double> eddy_viscosity = {});
 
 /// @brief Write a `.pvd` time collection referencing `.vtu` snapshots.
 /// @param file Output path.

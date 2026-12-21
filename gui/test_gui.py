@@ -22,7 +22,7 @@ from snapshot import read_history  # noqa: E402
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 DEFAULTS = {"compressible_euler": {"reconstruction": "constant", "wall_pressure": "reflected"},
             "incompressible_navier_stokes": {"convection": "upwind", "integrator": "forward_euler",
-                                             "preconditioner": "multigrid"}}
+                                             "preconditioner": "multigrid", "turbulence": "none"}}
 
 
 def complete(config):
@@ -230,6 +230,26 @@ def test_stretched_grid(app, window):
     results.streamlines.setChecked(False)
 
 
+def test_turbulence(app, window):
+    """Settings, checks and results of a run with the turbulence model."""
+    case = window.case
+    set_channel(case, "turbulent", 0.05)
+    case.viscosity.set(1e-5)
+    case.turbulence.set("spalart_allmaras")
+    config = case.config()
+    assert config["solver"]["turbulence"] == "spalart_allmaras" and config["solver"]["inflow_turbulence"] == 3
+    case.load(json.loads(json.dumps(config)))
+    assert case.config() == config
+    assert any("y⁺" in text for text in case_checks.warnings(config))
+    window.start()
+    wait(app, lambda: not window.run.is_running())
+    window.tabs.setCurrentWidget(window.results)
+    window.results.show_run(window.runs / "turbulent")
+    window.results.quantity.setCurrentText("eddy viscosity")
+    assert window.results.values.min() >= 0 and window.results.values.max() > 0
+    assert "max_y_plus" in read_history(window.runs / "turbulent")
+
+
 def test_results(app, window, folder):
     """Values, lines, graphs, streamlines and the vorticity of a known field."""
     results = window.results
@@ -292,6 +312,7 @@ def main():
         test_run_and_continue(app, window)
         test_results(app, window, Path(folder))
         test_stretched_grid(app, window)
+        test_turbulence(app, window)
         window.close()
     print("GUI tests passed")
 

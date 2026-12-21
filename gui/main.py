@@ -82,7 +82,8 @@ class MainWindow(QtWidgets.QMainWindow):
             old = json.loads((folder / "case.json").read_text())
             time = read_history(folder)["time"][-1]
             same = all(old[key] == config[key] for key in ("mesh", "geometry"))
-            same = same and old["solver"]["type"] == config["solver"]["type"]
+            same = same and all(old["solver"].get(key, "none") == config["solver"].get(key, "none")
+                                for key in ("type", "turbulence"))
         except (OSError, ValueError, KeyError):
             return False
         return same and (folder / "checkpoint.bin").exists() and time < config["time"]["end"] * (1 - 1e-9)

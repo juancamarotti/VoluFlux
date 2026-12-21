@@ -25,6 +25,8 @@
   walls that can move tangentially (lid-driven cavity), inflow and outflow
   boundaries, and the pressure and viscous force on the solid. Validated against Ghia et al.;
   see [docs/incompressible.md](docs/incompressible.md).
+- **Turbulence:** the **Spalart–Allmaras** model in the incompressible solver, for walls resolved by
+  **stretched grids** with small squares only where they are needed.
 - Runs on **several threads** (OpenMP), with identical results for any number of them.
 - Places a **solid of any polygonal shape** (airfoil, ramp, obstacle) in a regular
   grid. Cells cut by the solid follow its exact outline, and very small ones are
@@ -88,6 +90,7 @@ Each example folder has its config, a README explaining the physics, and figures
 |---|---|
 | [lid_driven_cavity](examples/incompressible/lid_driven_cavity/README.md) | Re = 100 cavity: vortex and centre-line velocities against Ghia et al. |
 | [cylinder_wake](examples/incompressible/cylinder_wake/README.md) | Cylinder in a channel: steady wake at Re = 20, vortex shedding at Re = 100, forces against the Schäfer–Turek benchmark |
+| [flat_plate](examples/incompressible/flat_plate/README.md) | Turbulent boundary layer up to Re = 5·10⁶ with the Spalart–Allmaras model: friction and log law |
 
 ## Documentation
 
@@ -109,4 +112,4 @@ Both: one solid polygon, single-threaded. Details in
 Implements the *CFD Playground implementation specification v0.2* (stages 1–6),
 extended with cell merging, solids that extend beyond the domain, a far-field
 boundary, HLLC, a second-order scheme, an exact wall pressure, a characteristic far-field boundary, the solid force,
-the airfoil, oblique-shock and bow-shock examples, and an incompressible Navier–Stokes solver.
+the airfoil, oblique-shock and bow-shock examples, an incompressible Navier–Stokes solver, stretched grids and a turbulence model.

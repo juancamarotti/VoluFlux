@@ -9,6 +9,7 @@
 
 #include "cfd/core/parallel.hpp"
 #include "cfd/fluid/incompressible/solver_failure.hpp"
+#include "cfd/fluid/incompressible/wall_distance.hpp"
 
 namespace cfd::fluid::incompressible {
 namespace {
@@ -104,6 +105,15 @@ IncompressibleSolver::IncompressibleSolver(const ModelPart& fluid, const Incompr
         kind_[k] = b.kind;
         boundary_[k] = b;
     }
+    if (options.turbulence == IncompressibleOptions::Turbulence::SpalartAllmaras) {
+        if (!(options.inflow_turbulence > 0.0) || !std::isfinite(options.inflow_turbulence))
+            throw std::invalid_argument("IncompressibleSolver: the inflow turbulence must be positive and finite");
+        turbulence_.emplace(options.viscosity);
+        std::vector<std::size_t> walls;
+        for (std::size_t k : geometry_.BoundaryFaces())
+            if (kind_[k] == Kind::Wall) walls.push_back(k);
+        wall_distance_ = wall_distances(fluid, walls);
+    }
 }
 
 void IncompressibleSolver::RequireBound(const IncompressibleSolution& solution) const {
@@ -126,6 +136,8 @@ ProjectionResult IncompressibleSolver::Initialize(IncompressibleSolution& soluti
     }
     std::copy(q.begin(), q.end(), solution.FaceVelocityField().Values().begin());
     std::fill(solution.PressureField().Values().begin(), solution.PressureField().Values().end(), 0.0);
+    std::fill(solution.TurbulenceField().Values().begin(), solution.TurbulenceField().Values().end(),
+              turbulence_ ? options_.inflow_turbulence * options_.viscosity : 0.0);
     return r;
 }
 
@@ -230,9 +242,9 @@ std::vector<std::array<Vec2, 2>> IncompressibleSolver::SkewCellGradients(std::sp
 }
 
 std::vector<Vec2> IncompressibleSolver::Rates(std::span<const Vec2> u, std::span<const double> q,
-                                              std::span<const Vec2> ub) const {
+                                              std::span<const Vec2> ub, std::span<const double> diffusivity) const {
     const auto& faces = geometry_.Faces();
-    const double nu = options_.viscosity;
+    const auto nu = [&](std::size_t k) { return diffusivity.empty() ? options_.viscosity : diffusivity[k]; };
     const bool linear = options_.convection == IncompressibleOptions::Convection::Linear;
     const std::vector<std::array<Vec2, 2>> g = linear ? LimitedGradients(u, ub) : std::vector<std::array<Vec2, 2>>{};
     const auto value = [&](std::size_t i, const Vec2& r) {
@@ -245,14 +257,14 @@ std::vector<Vec2> IncompressibleSolver::Rates(std::span<const Vec2> u, std::span
         const Vec2& uo = u[f.owner];
         const double mass = f.length * q[k];  // out of the owner; 0 on walls
         if (f.neighbour == kNone) {
-            const double c = kind_[k] == Kind::Outflow ? 0.0 : nu * f.length / f.distance;
+            const double c = kind_[k] == Kind::Outflow ? 0.0 : nu(k) * f.length / f.distance;
             const Vec2 up = kind_[k] == Kind::Inflow ? ub[k] : value(f.owner, f.from_owner);
             for (std::size_t d = 0; d < 2; ++d) flux[k][d] = mass * up[d] - c * (ub[k][d] - uo[d]);
             return;
         }
         const Vec2& un = u[f.neighbour];
         const Vec2 up = q[k] > 0.0 ? value(f.owner, f.from_owner) : value(f.neighbour, f.from_neighbour);
-        const double c = nu * f.length / f.distance;
+        const double c = nu(k) * f.length / f.distance;
         for (std::size_t d = 0; d < 2; ++d) flux[k][d] = mass * up[d] - c * (un[d] - uo[d]);
     });
     std::vector<Vec2> rate(u.size());
@@ -262,13 +274,13 @@ std::vector<Vec2> IncompressibleSolver::Rates(std::span<const Vec2> u, std::span
             for (std::size_t d = 0; d < 2; ++d) sum[d] += e.owner ? -flux[e.face][d] : flux[e.face][d];
         rate[i] = sum;
     });
-    if (!skew_.empty() && nu > 0.0) {  // viscous flux missed by the two-point gradient
+    if (!skew_.empty() && options_.viscosity > 0.0) {  // viscous flux missed by the two-point gradient
         const auto gu = SkewCellGradients(u, ub);
         for (const SkewFace& s : skew_) {
             const ProjectionFace& f = faces[s.face];
             for (std::size_t d = 0; d < 2; ++d)
                 for (std::size_t e = 0; e < 2; ++e) {
-                    const double missed = nu * f.length * s.gradient[e] *
+                    const double missed = nu(s.face) * f.length * s.gradient[e] *
                                           ((1.0 - s.weight) * gu[f.owner][d][e] + s.weight * gu[f.neighbour][d][e]);
                     rate[f.owner][d] += missed;
                     rate[f.neighbour][d] -= missed;
@@ -276,6 +288,90 @@ std::vector<Vec2> IncompressibleSolver::Rates(std::span<const Vec2> u, std::span
         }
     }
     return rate;
+}
+
+std::vector<double> IncompressibleSolver::FaceValues(std::span<const double> cell, double inflow) const {
+    const auto& faces = geometry_.Faces();
+    std::vector<double> value(faces.size());
+    parallel_for(faces.size(), [&](std::size_t k) {
+        const ProjectionFace& f = faces[k];
+        if (f.neighbour == kNone) {
+            value[k] = kind_[k] == Kind::Wall ? 0.0 : kind_[k] == Kind::Inflow ? inflow : cell[f.owner];
+            return;
+        }
+        const double wn = (f.from_owner[0] * f.normal[0] + f.from_owner[1] * f.normal[1]) / f.distance;
+        value[k] = (1.0 - wn) * cell[f.owner] + wn * cell[f.neighbour];
+    });
+    return value;
+}
+
+std::vector<double> IncompressibleSolver::TurbulenceDiffusivity(std::span<const double> nu_tilde) const {
+    std::vector<double> d = FaceValues(nu_tilde, options_.inflow_turbulence * options_.viscosity);
+    for (double& v : d) v = (options_.viscosity + v) / SpalartAllmaras::kSigma;
+    return d;
+}
+
+void IncompressibleSolver::Stage(std::vector<Vec2>& u, std::vector<double>& nu_tilde, std::span<const double> q,
+                                 std::span<const Vec2> ub, double dt) const {
+    const auto& faces = geometry_.Faces();
+    const auto& areas = geometry_.Areas();
+    const std::size_t n = areas.size();
+    const auto advance = [&](const std::vector<Vec2>& rate) {
+        parallel_for(n, [&](std::size_t i) {
+            for (std::size_t d = 0; d < 2; ++d) u[i][d] += dt * rate[i][d] / areas[i];
+        });
+    };
+    if (!turbulence_) return advance(Rates(u, q, ub, {}));
+
+    const double inflow = options_.inflow_turbulence * options_.viscosity;
+    std::vector<std::array<Vec2, 2>> gradient(n);
+    std::vector<double> eddy(n);
+    parallel_for(n, [&](std::size_t i) {
+        gradient[i] = GradientOf(i, u, ub, false);
+        eddy[i] = turbulence_->EddyViscosity(nu_tilde[i]);
+    });
+
+    // Turbulence equation. ν̃ travels as the first component of a vector, so
+    // that it uses the convection, diffusion and gradients of the velocity.
+    std::vector<Vec2> t(n), tb(faces.size(), Vec2{0.0, 0.0});
+    for (std::size_t i = 0; i < n; ++i) t[i] = {nu_tilde[i], 0.0};
+    for (std::size_t k : geometry_.BoundaryFaces())
+        if (kind_[k] == Kind::Inflow) tb[k] = {inflow, 0.0};
+    const std::vector<Vec2> transport = Rates(t, q, tb, TurbulenceDiffusivity(nu_tilde));
+    std::vector<double> next(n);
+    parallel_for(n, [&](std::size_t i) {
+        const double omega = std::fabs(gradient[i][1][0] - gradient[i][0][1]), d = wall_distance_[i];
+        const Vec2 g = GradientOf(i, t, tb, false)[0];
+        const double source = turbulence_->Production(nu_tilde[i], omega, d) +
+                              SpalartAllmaras::kCb2 / SpalartAllmaras::kSigma * (g[0] * g[0] + g[1] * g[1]);
+        const double value = nu_tilde[i] + dt * (transport[i][0] / areas[i] + source);
+        // Destruction is point-implicit. The skewness correction could undershoot 0.
+        next[i] = std::max(value, 0.0) / (1.0 + dt * turbulence_->DestructionRate(nu_tilde[i], omega, d));
+    });
+
+    // Momentum with ν + ν_t, plus the transposed gradient ν_t ∇uᵀ·n (for a
+    // constant viscosity it vanishes in divergence-free flow).
+    const std::vector<double> eddy_face = FaceValues(eddy, turbulence_->EddyViscosity(inflow));
+    std::vector<double> viscosity = eddy_face;
+    for (double& v : viscosity) v += options_.viscosity;
+    std::vector<Vec2> rate = Rates(u, q, ub, viscosity), transposed(faces.size(), Vec2{0.0, 0.0});
+    parallel_for(faces.size(), [&](std::size_t k) {
+        const ProjectionFace& f = faces[k];
+        if (eddy_face[k] == 0.0) return;
+        const bool open = f.neighbour == kNone;
+        const double wn = open ? 0.0 : (f.from_owner[0] * f.normal[0] + f.from_owner[1] * f.normal[1]) / f.distance;
+        const auto& go = gradient[f.owner];
+        const auto& gn = gradient[open ? f.owner : f.neighbour];
+        for (std::size_t d = 0; d < 2; ++d)
+            for (std::size_t e = 0; e < 2; ++e)
+                transposed[k][d] += eddy_face[k] * f.length * f.normal[e] * ((1.0 - wn) * go[e][d] + wn * gn[e][d]);
+    });
+    parallel_for(n, [&](std::size_t i) {
+        for (const CellFace& e : geometry_.FacesOfCells().Of(i))
+            for (std::size_t d = 0; d < 2; ++d) rate[i][d] += e.owner ? transposed[e.face][d] : -transposed[e.face][d];
+    });
+    advance(rate);
+    nu_tilde = std::move(next);
 }
 
 double IncompressibleSolver::EstimateDt(const IncompressibleSolution& solution, double cfl,
@@ -286,13 +382,16 @@ double IncompressibleSolver::EstimateDt(const IncompressibleSolution& solution, 
     const auto q = solution.FaceVelocityField().Values();
     // Limited linear reconstruction keeps each forward-Euler stage bounded for half the upwind step.
     const double convection = options_.convection == IncompressibleOptions::Convection::Linear ? 2.0 : 1.0;
+    const std::vector<double> diffusivity =
+        turbulence_ ? TurbulenceDiffusivity(solution.TurbulenceField().Values()) : std::vector<double>{};
     std::vector<double> step(geometry_.CellCount());
     parallel_for(step.size(), [&](std::size_t i) {
         double rate = 0.0;
         for (const CellFace& e : geometry_.FacesOfCells().Of(i)) {
             const ProjectionFace& f = faces[e.face];
             const bool outflow = f.neighbour == kNone && kind_[e.face] == Kind::Outflow;
-            const double diffusion = outflow ? 0.0 : options_.viscosity * f.length / f.distance;
+            const double nu = turbulence_ ? diffusivity[e.face] : options_.viscosity;
+            const double diffusion = outflow ? 0.0 : nu * f.length / f.distance;
             rate += diffusion + convection * f.length * std::max(e.owner ? q[e.face] : -q[e.face], 0.0);
         }
         step[i] = geometry_.Areas()[i] / rate;
@@ -311,6 +410,31 @@ double IncompressibleSolver::EstimateDt(const IncompressibleSolution& solution, 
 double IncompressibleSolver::MaxDivergence(const IncompressibleSolution& solution) const {
     RequireBound(solution);
     return projection_.MaxDivergence(solution.FaceVelocityField().Values());
+}
+
+std::vector<double> IncompressibleSolver::EddyViscosity(const IncompressibleSolution& solution) const {
+    RequireBound(solution);
+    const auto nu_tilde = solution.TurbulenceField().Values();
+    std::vector<double> eddy(nu_tilde.size(), 0.0);
+    if (turbulence_)
+        for (std::size_t i = 0; i < eddy.size(); ++i) eddy[i] = turbulence_->EddyViscosity(nu_tilde[i]);
+    return eddy;
+}
+
+double IncompressibleSolver::MaxWallYPlus(const IncompressibleSolution& solution) const {
+    RequireBound(solution);
+    if (!(options_.viscosity > 0.0)) return 0.0;
+    const auto u = solution.VelocityField().Values();
+    const std::vector<Vec2> ub = BoundaryVelocities(solution.Time());
+    double largest = 0.0;
+    for (std::size_t k : geometry_.BoundaryFaces()) {
+        if (kind_[k] != Kind::Wall) continue;
+        const ProjectionFace& f = geometry_.Faces()[k];
+        const Vec2 du = sub(u[f.owner], ub[k]);
+        const double slip = std::fabs(du[0] * f.normal[1] - du[1] * f.normal[0]);
+        largest = std::max(largest, std::sqrt(slip * f.distance / options_.viscosity));  // d u_τ/ν
+    }
+    return largest;
 }
 
 WallForce IncompressibleSolver::SolidForce(const IncompressibleSolution& solution) const {
@@ -359,6 +483,8 @@ IncompressibleStepResult IncompressibleSolver::Advance(IncompressibleSolution& s
     const auto q0 = solution.FaceVelocityField().Values();
     const std::vector<Vec2> ub0 = BoundaryVelocities(solution.Time()), ub1 = BoundaryVelocities(solution.Time() + dt);
     std::vector<double> p(solution.PressureField().Values().begin(), solution.PressureField().Values().end());
+    std::vector<double> nu_tilde(solution.TurbulenceField().Values().begin(), solution.TurbulenceField().Values().end());
+    const std::vector<double> nu_tilde0 = nu_tilde;
     std::vector<double> q;
     IncompressibleStepResult result{dt, 0, 0.0, 0.0, 0.0};
 
@@ -389,17 +515,15 @@ IncompressibleStepResult IncompressibleSolver::Advance(IncompressibleSolution& s
 
     // A. Predictor (explicit Euler stage), then projection.
     const double rho = options_.density;
-    std::vector<Vec2> u(n);
-    const std::vector<Vec2> r0 = Rates(u0, q0, ub0);
-    parallel_for(n, [&](std::size_t i) {
-        for (std::size_t d = 0; d < 2; ++d) u[i][d] = u0[i][d] + dt * r0[i][d] / areas[i];
-    });
+    std::vector<Vec2> u(u0.begin(), u0.end());
+    Stage(u, nu_tilde, q0, ub0, dt);
     project(u, dt / rho);
     if (options_.integrator == IncompressibleOptions::TimeIntegrator::SspRk2) {
         // Heun: u^{n+1} = ½ u^n + ½ (u1 + dt L(u1)), projected with s = dt/(2ρ).
-        const std::vector<Vec2> r1 = Rates(u, q, ub1);
+        Stage(u, nu_tilde, q, ub1, dt);
         parallel_for(n, [&](std::size_t i) {
-            for (std::size_t d = 0; d < 2; ++d) u[i][d] = 0.5 * u0[i][d] + 0.5 * (u[i][d] + dt * r1[i][d] / areas[i]);
+            for (std::size_t d = 0; d < 2; ++d) u[i][d] = 0.5 * u0[i][d] + 0.5 * u[i][d];
+            nu_tilde[i] = 0.5 * nu_tilde0[i] + 0.5 * nu_tilde[i];
         });
         project(u, 0.5 * dt / rho);
     }
@@ -415,7 +539,8 @@ IncompressibleStepResult IncompressibleSolver::Advance(IncompressibleSolution& s
     });
     const double scale = *std::max_element(magnitude.begin(), magnitude.end());
     for (std::size_t i = 0; i < n; ++i) {
-        const bool finite = std::isfinite(u[i][0]) && std::isfinite(u[i][1]) && std::isfinite(p[i]);
+        const bool finite = std::isfinite(u[i][0]) && std::isfinite(u[i][1]) && std::isfinite(p[i]) &&
+                            std::isfinite(nu_tilde[i]);
         if (!finite || std::fabs(net[i]) > options_.mass_tolerance * scale) {
             std::ostringstream m;
             m << "IncompressibleSolver: step at time " << solution.Time() << " (dt " << dt << ") failed in cell "
@@ -428,6 +553,7 @@ IncompressibleStepResult IncompressibleSolver::Advance(IncompressibleSolution& s
 
     std::copy(u.begin(), u.end(), u0.begin());
     std::copy(q.begin(), q.end(), q0.begin());
+    std::copy(nu_tilde.begin(), nu_tilde.end(), solution.TurbulenceField().Values().begin());
     std::copy(p.begin(), p.end(), solution.PressureField().Values().begin());
     solution.time_ += dt;
     ++solution.step_;

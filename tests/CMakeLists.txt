@@ -19,6 +19,7 @@ cfd_add_test(test_euler_solver cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_projection cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_solver cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_open cfd::fluid_dynamics cfd::finite_volume)
+cfd_add_test(test_turbulence cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_parallel cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_io cfd::io cfd::finite_volume)
 target_compile_definitions(test_io PRIVATE CFD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/io_output")
@@ -36,8 +37,9 @@ foreach(example uniform sod_shock_tube obstacle)
 endforeach()
 
 # Incompressible solver through the command line:
-# Cavity with a cylinder, cavity with a sharp-cornered obstacle, channel with inflow and outflow.
-foreach(case cavity_small cavity_sharp_corner channel_obstacle)
+# Cavity with a cylinder, cavity with a sharp-cornered obstacle, channel with inflow and outflow,
+# the same channel with a turbulence model on a stretched grid.
+foreach(case cavity_small cavity_sharp_corner channel_obstacle channel_turbulent)
   set(dir ${CMAKE_CURRENT_BINARY_DIR}/example_output/${case})
   add_test(NAME cli_run_${case}
            COMMAND cfd_playground run ${CMAKE_CURRENT_SOURCE_DIR}/data/${case}.json --output-dir ${dir})
@@ -97,7 +99,7 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   # A stopped and continued run gives the same output (needs POSIX signals).
   if(UNIX)
-    foreach(config data/channel_obstacle.json ../examples/compressible/obstacle/obstacle.json)
+    foreach(config data/channel_obstacle.json data/channel_turbulent.json ../examples/compressible/obstacle/obstacle.json)
       get_filename_component(name ${config} NAME_WE)
       add_test(NAME cli_continue_${name}
                COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/check_continue.py $<TARGET_FILE:cfd_playground>

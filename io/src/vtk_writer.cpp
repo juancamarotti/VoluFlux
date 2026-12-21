@@ -103,9 +103,11 @@ void write_vtu(const std::filesystem::path& file, const ModelPart& fluid, const 
 
 void write_vtu(const std::filesystem::path& file, const ModelPart& fluid,
                const fluid::incompressible::IncompressibleSolution& solution, std::span<const double> divergence,
-               const fv::CartesianGrid& grid) {
+               const fv::CartesianGrid& grid, std::span<const double> eddy_viscosity) {
     const auto& cell_ids = fluid.CellIds();
     if (divergence.size() != cell_ids.size()) throw std::invalid_argument("write_vtu: divergence size mismatch");
+    if (!eddy_viscosity.empty() && eddy_viscosity.size() != cell_ids.size())
+        throw std::invalid_argument("write_vtu: eddy viscosity size mismatch");
     std::ofstream out = open_output(file);
     write_polygons(out, fluid);
     out << "<CellData Scalars=\"pressure\" Vectors=\"velocity\">\n";
@@ -114,6 +116,8 @@ void write_vtu(const std::filesystem::path& file, const ModelPart& fluid,
     out << "</DataArray>\n";
     write_scalar(out, "pressure", cell_ids.size(), [&](std::size_t k) { return solution.Pressure(cell_ids[k]); });
     write_scalar(out, "divergence", cell_ids.size(), [&](std::size_t k) { return divergence[k]; });
+    if (!eddy_viscosity.empty())
+        write_scalar(out, "eddy_viscosity", cell_ids.size(), [&](std::size_t k) { return eddy_viscosity[k]; });
     write_cell_info(out, fluid, grid);
     check(out, file);
 }

@@ -48,7 +48,10 @@ def main():
     assert (work / "parts" / last).read_bytes() == (work / "whole" / last).read_bytes(), "the last snapshot differs"
 
     # Another grid must be refused.
-    config["mesh"]["nx"] += 1
+    if "nx" in config["mesh"]:
+        config["mesh"]["nx"] += 1
+    else:
+        config["mesh"]["x"]["size"] *= 0.8
     case.write_text(json.dumps(config))
     refused = subprocess.run(command("parts", "--continue"), capture_output=True, text=True)
     assert refused.returncode == 1 and "another grid" in refused.stderr, refused.stderr

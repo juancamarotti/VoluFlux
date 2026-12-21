@@ -130,6 +130,7 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
         log << "note: " << solver.Geometry().SegmentDistanceFaces()
             << " wall face(s) of non-convex cut cells use the distance to the wall segment\n";
 
+    const bool turbulent = solver.Options().turbulence != inc::IncompressibleOptions::Turbulence::None;
     inc::IncompressibleSolution solution(fluid);
     const auto& out = cfg.output.directory;
     std::filesystem::create_directories(out);
@@ -138,6 +139,9 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
     if (resume) {
         const io::Checkpoint saved(out / kCheckpointFile);
         saved.Restore(solution);
+        const auto t = solution.TurbulenceField().Values();
+        if (turbulent != std::any_of(t.begin(), t.end(), [](double v) { return v != 0.0; }))
+            throw std::runtime_error("cannot continue: the saved state was computed with another turbulence model");
         snapshots = saved.WrittenSnapshots();
         io::trim_log(out / "diagnostics.csv", saved.Step());
         log << "continuing at step " << solution.Step() << ", t = " << solution.Time() << "\n";
@@ -160,11 +164,14 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
     };
     const auto write_force = [&] {
         const inc::WallForce f = solver.SolidForce(solution);
-        csv << ',' << f.pressure[0] << ',' << f.pressure[1] << ',' << f.viscous[0] << ',' << f.viscous[1] << '\n';
+        csv << ',' << f.pressure[0] << ',' << f.pressure[1] << ',' << f.viscous[0] << ',' << f.viscous[1];
+        if (turbulent) csv << ',' << solver.MaxWallYPlus(solution);
+        csv << '\n';
     };
     if (!resume) {
         csv << "step,time,dt,pressure_iterations,pressure_residual,max_divergence,kinetic_energy,"
-               "pressure_force_x,pressure_force_y,viscous_force_x,viscous_force_y\n";
+               "pressure_force_x,pressure_force_y,viscous_force_x,viscous_force_y"
+            << (turbulent ? ",max_y_plus\n" : "\n");
         csv << "0,0,0," << init.iterations << ',' << 0 << ',' << init.max_divergence_after << ',' << kinetic_energy();
         write_force();
     }
@@ -173,7 +180,8 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
     const auto write_snapshot = [&] {
         solver.Projection().Divergence(solution.FaceVelocityField().Values(), divergence);
         const std::string name = snapshot_name(solution.Step());
-        io::write_vtu(out / name, fluid, solution, divergence, grid);
+        io::write_vtu(out / name, fluid, solution, divergence, grid,
+                      turbulent ? solver.EddyViscosity(solution) : std::vector<double>{});
         snapshots.emplace_back(solution.Time(), name);
         io::write_pvd(out / "run.pvd", snapshots);
         csv.flush();
@@ -212,6 +220,12 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
     timer.Log(log);
     if (stop_requested) return log_stopped(solution.Step(), solution.Time(), log);
     if (!csv) throw std::runtime_error((out / "diagnostics.csv").string() + ": write failed");
+    if (turbulent) {
+        const double y_plus = solver.MaxWallYPlus(solution);
+        log << "largest y+ of a cell at a wall: " << y_plus << "\n";
+        if (y_plus > 5.0)
+            log << "warning: the turbulence model needs y+ of about 1 at the walls; use smaller squares there\n";
+    }
     log << "finished: " << solution.Step() << " steps, t = " << solution.Time() << ", " << total_iterations
         << " pressure iterations, largest divergence " << worst_divergence << ", " << snapshots.size()
         << " snapshots in " << out.string() << "\n";

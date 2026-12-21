@@ -135,6 +135,33 @@ cell pressure extrapolated to the wall with the least-squares gradient (exact fo
 linear pressure), the viscous part is the wall flux of the scheme. The command line
 writes both parts to `diagnostics.csv` at every step.
 
+## Turbulence model
+
+`solver.turbulence: spalart_allmaras` solves the averaged (RANS) equations with the
+Spalart–Allmaras model, fully turbulent form (no trip, no f_t2 term). The effect of the
+eddies is an extra viscosity ν_t = ν̃ f_v1(ν̃/ν), and ν̃ follows
+
+`∂ν̃/∂t + ∇·(uν̃) = c_b1 S̃ν̃ − c_w1 f_w (ν̃/d)² + (1/σ)[∇·((ν+ν̃)∇ν̃) + c_b2|∇ν̃|²]`
+
+with the distance d to the nearest wall (outer walls and the solid; distance to the wall
+segments, computed once).
+
+- **Momentum:** the viscous flux is (ν + ν_t)(∇u + ∇uᵀ)·n, with ν_t interpolated to the
+  face and 0 on walls. The pressure contains the isotropic part of the turbulent stress.
+- **ν̃:** convected with the scheme of the velocity (`upwind` or `linear`), in the same
+  time stages. Production is explicit, destruction point-implicit, so ν̃ stays ≥ 0. S̃ is
+  kept above 0.3 Ω. Vorticity and ∇ν̃ are least-squares cell gradients.
+- **Boundaries:** ν̃ = 0 on walls, `inflow_turbulence`·ν at inflows and at the start, zero
+  normal gradient at outflows.
+- **Time step:** as before, with ν replaced by (ν + ν̃)/σ.
+- **Grid:** the model is integrated down to the wall: the first cell centre needs y⁺ ≈ 1,
+  which calls for a [stretched grid](usage.md). `max_y_plus` in `diagnostics.csv` and the
+  end of the log report it; above 5 the log warns.
+- **Not yet:** wall functions. On a curved or inclined solid y⁺ ≈ 1 needs small squares in
+  both directions, so high Reynolds numbers are out of reach there. The model describes
+  attached flow well and separated flow only roughly, and it assumes that the flow is
+  turbulent everywhere.
+
 ## Geometry checks and limitations
 
 - **Skewed faces.** The two-point gradient is the derivative along the centroid line.
@@ -225,6 +252,25 @@ viscosity, so coarse grids underpredict the vortex strength.
 
 The Re = 20 case runs in CTest on the coarse grid to t = 2 (Cd within 0.15 of 5.58).
 `SolidForce` is also tested with a linear pressure field (exact).
+
+With 40 cells per diameter: equal squares (880 × 164) give max Cd 3.226, max Cl 1.003 and
+St 0.302 at Re = 100, all inside the reference intervals. A stretched grid with the same
+squares at the cylinder but 4.5 times fewer cells (31,959) gives 3.230 / 1.003 / 0.302
+(`cylinder_re100_stretched.json`). At Re = 20 the stretched grid gives Cd 5.586, inside its
+interval, and Cl 0.0101, 3 % below it.
+
+`tests/test_turbulence.cpp` (Spalart–Allmaras):
+
+| Check | Result |
+|---|---|
+| local formulas | production, diffusion and destruction balance in the log layer to round-off |
+| wall distance around a square solid | exact |
+| fully developed channel, Re_τ = 395, against an independent one-dimensional solution of the averaged equations | largest velocity error 0.117 u_τ on 33 cells (first y⁺ 1.0), 0.040 u_τ on 62 cells (0.5) |
+| the same from a flat profile, t = 80 (`CFD_FULL_CHANNEL=1`, not in CTest) | 0.236 / 0.071 u_τ |
+| centre velocity | 20.0 u_τ (direct simulation: about 20.1) |
+
+The [flat plate](../examples/incompressible/flat_plate/README.md) example matches the
+friction correlation within 0.4 % at Re_x = 4.85·10⁶ and 3.1 % at 10⁶.
 
 **Command line** (CTest): a 24 × 24 cavity with an embedded cylinder, a cavity with a
 sharp-cornered obstacle, and a channel with inflow, outflow and a square obstacle run

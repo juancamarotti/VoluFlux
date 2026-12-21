@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "cfd/fluid/incompressible/incompressible_solution.hpp"
 #include "cfd/fluid/incompressible/pressure_projection.hpp"
 #include "cfd/fluid/incompressible/projection_geometry.hpp"
+#include "cfd/fluid/incompressible/spalart_allmaras.hpp"
 #include "cfd/fluid/incompressible/wall_force.hpp"
 #include "cfd/fluid/incompressible/wall_velocities.hpp"
 
@@ -44,6 +46,14 @@ struct IncompressibleStepResult {
 /// - D. faces `q_f = q*_f − s (p_N − p_O)/d_f` (p_N = p_out on outflow faces);
 /// - E. cells `u_i = u*_i − s G_i(p)` with the least-squares cell gradient;
 /// - F. mass check in every cell (IncompressibleOptions::mass_tolerance).
+///
+/// With a turbulence model (IncompressibleOptions::turbulence) the viscous flux
+/// is `(ν + ν_t)(∇u + ∇uᵀ)·n` with the eddy viscosity ν_t interpolated to the
+/// face (0 on walls), and every stage also advances ν̃: the same convection
+/// scheme, diffusion with (ν + ν̃)/σ, explicit production and point-implicit
+/// destruction, which keeps ν̃ ≥ 0. ν̃ is 0 on walls and has zero normal
+/// gradient on outflows.
+///
 /// The pressure is the full pressure of the step; a connected region without an
 /// outflow is gauged to zero mean. Every step works on copies: a failure leaves
 /// the solution unchanged.
@@ -58,7 +68,8 @@ public:
     ///         non-finite viscosity, invalid geometry (ProjectionGeometry), a
     ///         boundary tag without a condition, a wall velocity with a normal
     ///         component on any of its faces, or an embedded wall that is not a
-    ///         stationary wall.
+    ///         stationary wall; with a turbulence model also for ν = 0 or a
+    ///         non-positive inflow value.
     IncompressibleSolver(const ModelPart& fluid, const IncompressibleBoundaries& boundaries,
                          const IncompressibleOptions& options);
 
@@ -74,7 +85,8 @@ public:
     /// @brief Largest stable step: the cell with the largest
     ///        `(Σ_f A_f max(q_f^out, 0) + ν Σ_f A_f/d_f) / V_i` limits
     ///        `dt = cfl / rate` (explicit upwind convection and two-point
-    ///        diffusion stay a convex combination for cfl ≤ 1).
+    ///        diffusion stay a convex combination for cfl ≤ 1). With a
+    ///        turbulence model ν is replaced by (ν + ν̃)/σ, the largest diffusivity.
     /// @param solution Current solution.
     /// @param cfl Safety factor in (0, 1].
     /// @param limiting_cell If not null, receives the limiting cell.
@@ -98,6 +110,16 @@ public:
     ///        pressure); the viscous stress is the two-point wall flux of the scheme.
     /// @throws std::invalid_argument if `solution` belongs to another part.
     WallForce SolidForce(const IncompressibleSolution& solution) const;
+
+    /// @brief Eddy viscosity ν_t per cell in `CellIds()` order (0 without a turbulence model).
+    /// @throws std::invalid_argument if `solution` belongs to another part.
+    std::vector<double> EddyViscosity(const IncompressibleSolution& solution) const;
+
+    /// @brief Largest wall distance y⁺ = d u_τ/ν of a cell next to a wall, with
+    ///        u_τ² = ν |u_tangential − u_wall|/d. About 1 or less resolves the
+    ///        layer at the wall, which the turbulence model needs. 0 without walls or for ν = 0.
+    /// @throws std::invalid_argument if `solution` belongs to another part.
+    double MaxWallYPlus(const IncompressibleSolution& solution) const;
 
     /// @brief Checked geometry.
     const ProjectionGeometry& Geometry() const noexcept { return geometry_; }
@@ -125,7 +147,21 @@ private:
     /// @brief Unlimited gradients of the cells next to a skewed face (0 elsewhere).
     std::vector<std::array<Vec2, 2>> SkewCellGradients(std::span<const Vec2> u, std::span<const Vec2> ub) const;
     /// @brief Convection and viscous rates Σ_f fluxes per cell (step A, not divided by V).
-    std::vector<Vec2> Rates(std::span<const Vec2> u, std::span<const double> q, std::span<const Vec2> ub) const;
+    /// @param u Transported cell values.
+    /// @param q Face velocities.
+    /// @param ub Wall and inflow values.
+    /// @param diffusivity Per face; empty: ν everywhere.
+    std::vector<Vec2> Rates(std::span<const Vec2> u, std::span<const double> q, std::span<const Vec2> ub,
+                            std::span<const double> diffusivity) const;
+    /// @brief Cell values interpolated to the faces. `inflow` is the value of
+    ///        entering fluid; walls get 0, outflows the cell value.
+    std::vector<double> FaceValues(std::span<const double> cell, double inflow) const;
+    /// @brief Diffusivity (ν + ν̃)/σ of the turbulence equation per face.
+    std::vector<double> TurbulenceDiffusivity(std::span<const double> nu_tilde) const;
+    /// @brief One explicit stage of length `dt`: new cell velocities (before the
+    ///        projection) and, with a turbulence model, new ν̃.
+    void Stage(std::vector<Vec2>& u, std::vector<double>& nu_tilde, std::span<const double> q, std::span<const Vec2> ub,
+               double dt) const;
 
     std::vector<IncompressibleBoundaries::Kind> kind_;            ///< Per face (FaceIds() order); internal unused.
     std::vector<IncompressibleBoundaries::Boundary> boundary_;    ///< Per face: its boundary condition.
@@ -140,6 +176,8 @@ private:
     std::vector<std::size_t> skew_cells_;                         ///< Cells next to a skewed face, increasing.
     std::vector<std::size_t> solid_faces_;                        ///< Faces on the embedded solid.
     std::vector<Vec2> face_centroid_;                             ///< Per face centroid.
+    std::optional<SpalartAllmaras> turbulence_;                   ///< Turbulence model, if any.
+    std::vector<double> wall_distance_;                           ///< Per cell, with a turbulence model.
 };
 
 }  // namespace cfd::fluid::incompressible

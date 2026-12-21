@@ -5,13 +5,13 @@
 #include <stdexcept>
 #include <vector>
 
+#include "cfd/core/parallel.hpp"
+
 namespace cfd::fluid::incompressible {
 namespace {
 
 double dot(std::span<const double> a, std::span<const double> b) {
-    double s = 0.0;
-    for (std::size_t i = 0; i < a.size(); ++i) s += a[i] * b[i];
-    return s;
+    return parallel_sum(a.size(), [&](std::size_t i) { return a[i] * b[i]; });
 }
 
 }  // namespace
@@ -28,7 +28,7 @@ CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, st
 
     const auto precondition = [&](std::span<const double> residual_vector, std::span<double> out) {
         if (preconditioner) return preconditioner->Apply(residual_vector, out);
-        for (std::size_t i = 0; i < n; ++i) out[i] = residual_vector[i] / diag[i];
+        parallel_for(n, [&](std::size_t i) { out[i] = residual_vector[i] / diag[i]; });
     };
 
     const double b_norm = std::max(std::sqrt(dot(b, b)), reference_norm);
@@ -38,7 +38,7 @@ CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, st
     }
     std::vector<double> r(n), z(n), p(n), Ap(n);
     A.Multiply(x, r);
-    for (std::size_t i = 0; i < n; ++i) r[i] = b[i] - r[i];
+    parallel_for(n, [&](std::size_t i) { r[i] = b[i] - r[i]; });
     double residual = std::sqrt(dot(r, r)) / b_norm;
     if (residual <= tolerance) return {0, residual, true};
     precondition(r, z);
@@ -49,10 +49,10 @@ CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, st
         const double pAp = dot(p, Ap);
         if (!(pAp > 0.0)) return {it, residual, false};  // breakdown (rhs not in the range)
         const double alpha = rz / pAp;
-        for (std::size_t i = 0; i < n; ++i) {
+        parallel_for(n, [&](std::size_t i) {
             x[i] += alpha * p[i];
             r[i] -= alpha * Ap[i];
-        }
+        });
         residual = std::sqrt(dot(r, r)) / b_norm;
         if (!std::isfinite(residual)) return {it, residual, false};
         if (residual <= tolerance) return {it, residual, true};
@@ -60,7 +60,7 @@ CgResult conjugate_gradient(const SparseMatrix& A, std::span<const double> b, st
         const double rz_new = dot(r, z);
         const double beta = rz_new / rz;
         rz = rz_new;
-        for (std::size_t i = 0; i < n; ++i) p[i] = z[i] + beta * p[i];
+        parallel_for(n, [&](std::size_t i) { p[i] = z[i] + beta * p[i]; });
     }
     return {max_iterations, residual, false};
 }

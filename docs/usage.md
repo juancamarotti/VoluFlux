@@ -12,13 +12,14 @@ headers (`libboost-dev`) and nlohmann_json (`nlohmann-json3-dev`). They are foun
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-ctest --test-dir build --output-on-failure
+ctest --test-dir build -j 8 --output-on-failure
 ```
 
 | CMake option | Default | Effect |
 |---|---|---|
 | `CFD_BUILD_TESTS` | ON | Build the CTest executables |
 | `CFD_ENABLE_SANITIZERS` | OFF | AddressSanitizer + UndefinedBehaviorSanitizer (GCC/Clang) |
+| `CFD_ENABLE_OPENMP` | ON | Run the solver loops on several threads if the compiler has OpenMP (Clang: package `libomp-dev`) |
 | `CFD_WARNINGS_AS_ERRORS` | OFF | `-Werror` (on in CI) |
 | `CFD_DOCS_FAIL_ON_WARNINGS` | OFF | Doxygen warnings fail the `docs` target (on in CI) |
 
@@ -28,11 +29,14 @@ API documentation (needs Doxygen): `cmake --build build --target docs`, then ope
 ## Command line
 
 ```sh
-./build/cfd_playground run <config.json> [--output-dir <dir>]
+./build/cfd_playground run <config.json> [--output-dir <dir>] [--threads <n>]
 ./build/cfd_playground --help
 ```
 
-`--output-dir` overrides the configured output directory. Exit status: 0 success, 1
+`--output-dir` overrides the configured output directory. `--threads` sets the number
+of threads (default: `OMP_NUM_THREADS` if set, otherwise up to 8). It changes the speed
+but not the results: the output is identical for every number of threads. Loops over
+fewer than 2048 cells or faces use one thread, so small grids gain nothing. Exit status: 0 success, 1
 invalid configuration or failed run, 2 usage error. With a multi-configuration
 generator (Visual Studio) the executable is in `build/<Config>/cfd_playground.exe`.
 

@@ -6,6 +6,7 @@
 #include <limits>
 #include <vector>
 
+#include "cfd/core/cell_faces.hpp"
 #include "cfd/core/model_part.hpp"
 #include "cfd/core/types.hpp"
 
@@ -58,6 +59,10 @@ public:
     const std::vector<double>& Areas() const noexcept { return areas_; }
     /// @brief Faces in `FaceIds()` order.
     const std::vector<ProjectionFace>& Faces() const noexcept { return faces_; }
+    /// @brief Faces of every cell (dense indices into Faces()).
+    const CellFaces& FacesOfCells() const noexcept { return cell_faces_; }
+    /// @brief Dense indices of the boundary faces, increasing.
+    const std::vector<std::size_t>& BoundaryFaces() const noexcept { return boundary_faces_; }
     /// @brief Region (0, 1, ...) of each cell in `CellIds()` order.
     const std::vector<std::size_t>& Region() const noexcept { return region_; }
     /// @brief Number of connected fluid regions.
@@ -74,6 +79,8 @@ private:
     const ModelPart* part_;
     std::vector<double> areas_;
     std::vector<ProjectionFace> faces_;
+    CellFaces cell_faces_;
+    std::vector<std::size_t> boundary_faces_;
     std::vector<std::size_t> region_;
     std::size_t region_count_ = 0;
     double min_cosine_found_ = 1.0;

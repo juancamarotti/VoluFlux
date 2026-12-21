@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(CFD_ENABLE_SANITIZERS "Build with AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
+option(CFD_ENABLE_OPENMP "Run the solver loops on several threads (OpenMP), if available" ON)
 option(CFD_BUILD_TESTS "Build the CTest test executables" ON)
 option(CFD_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (used in CI)" OFF)
 option(CFD_DOCS_FAIL_ON_WARNINGS "Make the docs target fail on Doxygen warnings (used in CI)" OFF)
@@ -33,6 +34,13 @@ endif()
 find_package(Boost 1.71 REQUIRED)
 # nlohmann_json for configuration parsing.
 find_package(nlohmann_json 3.2 REQUIRED)
+# OpenMP for the parallel loops (core/include/cfd/core/parallel.hpp).
+if(CFD_ENABLE_OPENMP)
+  find_package(OpenMP COMPONENTS CXX)
+  if(NOT OpenMP_CXX_FOUND)
+    message(STATUS "OpenMP not found: the solvers run on one thread")
+  endif()
+endif()
 
 add_subdirectory(core)
 add_subdirectory(geometry)

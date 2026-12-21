@@ -38,7 +38,7 @@ is the shedding frequency f as St = fD/Ū.
 python3 tools/plot_cylinder.py
 ```
 
-The runs took about 5 and 14 minutes in Release (one core each), with other jobs running. For a quick look, use
+The runs took about 2 and 5 minutes in Release on 8 threads (Intel i9-14900K, with other jobs running). For a quick look, use
 220 × 41 squares with `dx` = `dy` = 0.01, which is several times faster. Open
 `out_re100/run.pvd` in ParaView to watch the vortices form.
 

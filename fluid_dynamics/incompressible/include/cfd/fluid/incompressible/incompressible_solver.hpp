@@ -118,9 +118,12 @@ private:
     /// @brief Predicted face velocities of cell velocities `u` (step B), with
     ///        boundary velocities `ub`.
     std::vector<double> FaceVelocities(std::span<const Vec2> u, std::span<const Vec2> ub) const;
-    /// @brief Least-squares gradients of both velocity components, optionally limited.
-    std::vector<std::array<Vec2, 2>> VelocityGradients(std::span<const Vec2> u, std::span<const Vec2> ub,
-                                                       bool limited) const;
+    /// @brief Least-squares gradients of both velocity components in cell `i`, optionally limited.
+    std::array<Vec2, 2> GradientOf(std::size_t i, std::span<const Vec2> u, std::span<const Vec2> ub, bool limited) const;
+    /// @brief Limited gradients of all cells.
+    std::vector<std::array<Vec2, 2>> LimitedGradients(std::span<const Vec2> u, std::span<const Vec2> ub) const;
+    /// @brief Unlimited gradients of the cells next to a skewed face (0 elsewhere).
+    std::vector<std::array<Vec2, 2>> SkewCellGradients(std::span<const Vec2> u, std::span<const Vec2> ub) const;
     /// @brief Convection and viscous rates Σ_f fluxes per cell (step A, not divided by V).
     std::vector<Vec2> Rates(std::span<const Vec2> u, std::span<const double> q, std::span<const Vec2> ub) const;
 
@@ -134,6 +137,8 @@ private:
         Vec2 offset;        ///< x_f minus the interpolation point on the centroid line.
     };
     std::vector<SkewFace> skew_;                                  ///< Internal faces that need a correction.
+    std::vector<std::size_t> skew_cells_;                         ///< Cells next to a skewed face, increasing.
+    std::vector<std::size_t> solid_faces_;                        ///< Faces on the embedded solid.
     std::vector<Vec2> face_centroid_;                             ///< Per face centroid.
 };
 

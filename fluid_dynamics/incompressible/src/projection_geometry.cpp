@@ -74,6 +74,10 @@ ProjectionGeometry::ProjectionGeometry(const ModelPart& fluid, double min_cosine
         faces_.push_back(d);
     }
 
+    cell_faces_ = CellFaces(cell_ids.size(), faces_);
+    for (std::size_t k = 0; k < faces_.size(); ++k)
+        if (faces_[k].neighbour == ProjectionFace::kNone) boundary_faces_.push_back(k);
+
     region_.assign(cell_ids.size(), 0);
     std::vector<std::size_t> label(cell_ids.size(), ProjectionFace::kNone);
     for (std::size_t i = 0; i < cell_ids.size(); ++i) {

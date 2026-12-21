@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "cfd/core/cell_faces.hpp"
 #include "cfd/core/cell_field.hpp"
 #include "cfd/core/model_part.hpp"
 #include "cfd/fluid/compressible/boundary_settings.hpp"
@@ -121,6 +122,8 @@ private:
     SolverOptions options_;  ///< Numerical choices.
     Conserved farfield_{};  ///< Exterior state of Farfield faces (if any).
     std::vector<FaceData> faces_;
+    CellFaces cell_faces_;          ///< Faces of every cell.
+    mutable std::vector<Conserved> flux_;  ///< Flux times length per face, out of the owner.
     std::vector<double> areas_;     ///< Dense cell areas.
     std::vector<CellId> cell_ids_;  ///< Dense index -> cell ID.
     std::vector<std::array<double, 3>> lsq_;  ///< Inverse least-squares matrix (xx, xy, yy) per cell; 0: none.

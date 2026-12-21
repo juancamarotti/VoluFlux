@@ -3,6 +3,7 @@
 /// @brief Sparse matrix in compressed-row storage.
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <utility>
 #include <vector>
@@ -20,10 +21,10 @@ struct Triplet {
 class SparseMatrix {
 public:
     /// @brief `n x n` matrix from triplets; duplicate entries are summed.
-    /// @throws std::invalid_argument for an index out of range.
+    /// @throws std::invalid_argument for an index out of range or 2³² or more columns.
     SparseMatrix(std::size_t n, std::vector<Triplet> triplets) : SparseMatrix(n, n, std::move(triplets)) {}
     /// @brief `rows x columns` matrix from triplets; duplicate entries are summed.
-    /// @throws std::invalid_argument for an index out of range.
+    /// @throws std::invalid_argument for an index out of range or 2³² or more columns.
     SparseMatrix(std::size_t rows, std::size_t columns, std::vector<Triplet> triplets);
 
     /// @brief Number of rows (= columns of a square matrix).
@@ -42,7 +43,7 @@ public:
     /// @brief Diagonal entries of a square matrix.
     std::vector<double> Diagonal() const;
     /// @brief Column indices of the stored entries of `row`, increasing.
-    std::span<const std::size_t> RowColumns(std::size_t row) const {
+    std::span<const std::uint32_t> RowColumns(std::size_t row) const {
         return {columns_.data() + row_start_[row], row_start_[row + 1] - row_start_[row]};
     }
     /// @brief Values of the stored entries of `row`, matching RowColumns().
@@ -54,7 +55,8 @@ public:
 
 private:
     std::size_t column_count_;
-    std::vector<std::size_t> row_start_, columns_;
+    std::vector<std::size_t> row_start_;
+    std::vector<std::uint32_t> columns_;  ///< 32 bits: less memory to read in Multiply().
     std::vector<double> values_;
 };
 

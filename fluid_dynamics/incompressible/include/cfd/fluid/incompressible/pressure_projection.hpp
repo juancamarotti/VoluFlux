@@ -76,6 +76,11 @@ public:
     /// @param G Returns the cell gradients.
     /// @param homogeneous Use p_b = 0 on fixed-pressure faces.
     void CellGradient(std::span<const double> p, std::span<Vec2> G, bool homogeneous = false) const;
+    /// @brief Cell gradient G_i of one cell, see CellGradient(); sizes are not checked.
+    /// @param i Dense cell index.
+    /// @param p Cell values.
+    /// @param homogeneous Use p_b = 0 on fixed-pressure faces.
+    Vec2 GradientOf(std::size_t i, std::span<const double> p, bool homogeneous = false) const;
     /// @brief True if the face at dense index `k` has a fixed pressure.
     bool FixedPressure(std::size_t k) const { return fixed_[k]; }
     /// @brief True if region `r` has a fixed-pressure face (no gauge).

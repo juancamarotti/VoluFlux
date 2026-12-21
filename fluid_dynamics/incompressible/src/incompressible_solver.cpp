@@ -7,6 +7,7 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "cfd/core/parallel.hpp"
 #include "cfd/fluid/incompressible/solver_failure.hpp"
 
 namespace cfd::fluid::incompressible {
@@ -72,6 +73,11 @@ IncompressibleSolver::IncompressibleSolver(const ModelPart& fluid, const Incompr
         if (std::hypot(s.gradient[0], s.gradient[1]) > 1e-10 || std::hypot(s.offset[0], s.offset[1]) > 1e-10 * f.length)
             skew_.push_back(s);
     }
+    for (const SkewFace& s : skew_)
+        for (const std::size_t i : {geometry_.Faces()[s.face].owner, geometry_.Faces()[s.face].neighbour})
+            skew_cells_.push_back(i);
+    std::sort(skew_cells_.begin(), skew_cells_.end());
+    skew_cells_.erase(std::unique(skew_cells_.begin(), skew_cells_.end()), skew_cells_.end());
     face_centroid_.reserve(geometry_.Faces().size());
     for (FaceId id : fluid.FaceIds()) face_centroid_.push_back(fluid.GetFace(id).Centroid());
     const auto& ids = fluid.FaceIds();
@@ -83,6 +89,7 @@ IncompressibleSolver::IncompressibleSolver(const ModelPart& fluid, const Incompr
         const Vec2 u = b.VelocityAt(f.Centroid(), 0.0);
         std::ostringstream s;
         s.precision(6);
+        if (f.Kind() == FaceKind::EmbeddedWall) solid_faces_.push_back(k);
         if (f.Kind() == FaceKind::EmbeddedWall && (b.kind != Kind::Wall || u[0] != 0.0 || u[1] != 0.0)) {
             s << "IncompressibleSolver: embedded wall '" << tag << "' must be a stationary wall";
             throw std::invalid_argument(s.str());
@@ -124,8 +131,8 @@ ProjectionResult IncompressibleSolver::Initialize(IncompressibleSolution& soluti
 
 std::vector<Vec2> IncompressibleSolver::BoundaryVelocities(double t) const {
     std::vector<Vec2> ub(kind_.size(), Vec2{0.0, 0.0});
-    for (std::size_t k = 0; k < ub.size(); ++k)
-        if (geometry_.Faces()[k].neighbour == kNone && kind_[k] != Kind::Outflow)
+    for (std::size_t k : geometry_.BoundaryFaces())
+        if (kind_[k] != Kind::Outflow)
             ub[k] = boundary_[k].VelocityAt(face_centroid_[k], t);
     return ub;
 }
@@ -133,17 +140,17 @@ std::vector<Vec2> IncompressibleSolver::BoundaryVelocities(double t) const {
 std::vector<double> IncompressibleSolver::FaceVelocities(std::span<const Vec2> u, std::span<const Vec2> ub) const {
     const auto& faces = geometry_.Faces();
     std::vector<double> q(faces.size(), 0.0);
-    for (std::size_t k = 0; k < faces.size(); ++k) {
+    parallel_for(faces.size(), [&](std::size_t k) {
         const ProjectionFace& f = faces[k];
         if (f.neighbour != kNone) {
             q[k] = interpolate(f, u[f.owner], u[f.neighbour]);
-            continue;
+            return;
         }
         const Vec2& v = kind_[k] == Kind::Outflow ? u[f.owner] : ub[k];
         q[k] = kind_[k] == Kind::Wall ? 0.0 : v[0] * f.normal[0] + v[1] * f.normal[1];
-    }
+    });
     if (!skew_.empty()) {  // move the interpolated velocity from the centroid line to the face centroid
-        const auto g = VelocityGradients(u, ub, false);
+        const auto g = SkewCellGradients(u, ub);
         for (const SkewFace& s : skew_) {
             const ProjectionFace& f = faces[s.face];
             for (std::size_t d = 0; d < 2; ++d)
@@ -155,66 +162,70 @@ std::vector<double> IncompressibleSolver::FaceVelocities(std::span<const Vec2> u
     return q;
 }
 
-std::vector<std::array<Vec2, 2>> IncompressibleSolver::VelocityGradients(std::span<const Vec2> u,
-                                                                         std::span<const Vec2> ub,
-                                                                         bool limited) const {
+std::array<Vec2, 2> IncompressibleSolver::GradientOf(std::size_t i, std::span<const Vec2> u, std::span<const Vec2> ub,
+                                                     bool limited) const {
     const auto& faces = geometry_.Faces();
-    const std::size_t n = u.size();
-    std::vector<std::array<double, 3>> m(n, {0.0, 0.0, 0.0});  // weighted normal matrix: xx, xy, yy
-    std::vector<std::array<Vec2, 2>> rhs(n, {Vec2{0.0, 0.0}, Vec2{0.0, 0.0}});
-    std::vector<Vec2> lo(u.begin(), u.end()), hi(u.begin(), u.end());
-    const auto add = [&](std::size_t i, const Vec2& dx, const Vec2& value) {
+    const auto cell_faces = geometry_.FacesOfCells().Of(i);
+    std::array<double, 3> m{0.0, 0.0, 0.0};  // weighted normal matrix: xx, xy, yy
+    std::array<Vec2, 2> rhs{Vec2{0.0, 0.0}, Vec2{0.0, 0.0}}, g = rhs;
+    Vec2 lo = u[i], hi = u[i];
+    for (const CellFace& e : cell_faces) {
+        const ProjectionFace& f = faces[e.face];
+        Vec2 dx = f.from_owner, value = ub[e.face];  // wall or inflow value at the face centroid
+        if (f.neighbour != kNone) {
+            const Vec2 line{f.from_owner[0] - f.from_neighbour[0], f.from_owner[1] - f.from_neighbour[1]};  // x_N − x_O
+            dx = e.owner ? line : Vec2{-line[0], -line[1]};
+            value = u[e.owner ? f.neighbour : f.owner];
+        } else if (kind_[e.face] == Kind::Outflow) {
+            continue;
+        }
         const double w = 1.0 / (dx[0] * dx[0] + dx[1] * dx[1]);
-        m[i][0] += w * dx[0] * dx[0];
-        m[i][1] += w * dx[0] * dx[1];
-        m[i][2] += w * dx[1] * dx[1];
+        m[0] += w * dx[0] * dx[0];
+        m[1] += w * dx[0] * dx[1];
+        m[2] += w * dx[1] * dx[1];
         for (std::size_t d = 0; d < 2; ++d) {
             const double du = value[d] - u[i][d];
-            rhs[i][d][0] += w * dx[0] * du;
-            rhs[i][d][1] += w * dx[1] * du;
-            lo[i][d] = std::min(lo[i][d], value[d]);
-            hi[i][d] = std::max(hi[i][d], value[d]);
-        }
-    };
-    for (std::size_t k = 0; k < faces.size(); ++k) {
-        const ProjectionFace& f = faces[k];
-        if (f.neighbour != kNone) {
-            const Vec2 dx{f.from_owner[0] - f.from_neighbour[0], f.from_owner[1] - f.from_neighbour[1]};  // x_N − x_O
-            add(f.owner, dx, u[f.neighbour]);
-            add(f.neighbour, {-dx[0], -dx[1]}, u[f.owner]);
-        } else if (kind_[k] != Kind::Outflow) {
-            add(f.owner, f.from_owner, ub[k]);  // wall or inflow value at the face centroid
+            rhs[d][0] += w * dx[0] * du;
+            rhs[d][1] += w * dx[1] * du;
+            lo[d] = std::min(lo[d], value[d]);
+            hi[d] = std::max(hi[d], value[d]);
         }
     }
-    std::vector<std::array<Vec2, 2>> g(n, {Vec2{0.0, 0.0}, Vec2{0.0, 0.0}});
-    for (std::size_t i = 0; i < n; ++i) {
-        const double det = m[i][0] * m[i][2] - m[i][1] * m[i][1];
-        if (!(det > 1e-12 * m[i][0] * m[i][2])) continue;  // degenerate stencil: first order
-        for (std::size_t d = 0; d < 2; ++d)
-            g[i][d] = {(m[i][2] * rhs[i][d][0] - m[i][1] * rhs[i][d][1]) / det,
-                       (m[i][0] * rhs[i][d][1] - m[i][1] * rhs[i][d][0]) / det};
-    }
+    const double det = m[0] * m[2] - m[1] * m[1];
+    if (!(det > 1e-12 * m[0] * m[2])) return g;  // degenerate stencil: first order
+    for (std::size_t d = 0; d < 2; ++d)
+        g[d] = {(m[2] * rhs[d][0] - m[1] * rhs[d][1]) / det, (m[0] * rhs[d][1] - m[1] * rhs[d][0]) / det};
     if (!limited) return g;
     // Barth-Jespersen: no reconstructed face value outside the neighbour range.
-    std::vector<Vec2> phi(n, Vec2{1.0, 1.0});
-    const auto limit = [&](std::size_t i, const Vec2& r) {
+    Vec2 phi{1.0, 1.0};
+    for (const CellFace& e : cell_faces) {
+        const Vec2& r = e.owner ? faces[e.face].from_owner : faces[e.face].from_neighbour;
         for (std::size_t d = 0; d < 2; ++d) {
-            const double delta = g[i][d][0] * r[0] + g[i][d][1] * r[1];
+            const double delta = g[d][0] * r[0] + g[d][1] * r[1];
             if (delta > 0.0)
-                phi[i][d] = std::min(phi[i][d], (hi[i][d] - u[i][d]) / delta);
+                phi[d] = std::min(phi[d], (hi[d] - u[i][d]) / delta);
             else if (delta < 0.0)
-                phi[i][d] = std::min(phi[i][d], (lo[i][d] - u[i][d]) / delta);
+                phi[d] = std::min(phi[d], (lo[d] - u[i][d]) / delta);
         }
-    };
-    for (const ProjectionFace& f : faces) {
-        limit(f.owner, f.from_owner);
-        if (f.neighbour != kNone) limit(f.neighbour, f.from_neighbour);
     }
-    for (std::size_t i = 0; i < n; ++i)
-        for (std::size_t d = 0; d < 2; ++d) {
-            g[i][d][0] *= std::max(phi[i][d], 0.0);
-            g[i][d][1] *= std::max(phi[i][d], 0.0);
-        }
+    for (std::size_t d = 0; d < 2; ++d) {
+        g[d][0] *= std::max(phi[d], 0.0);
+        g[d][1] *= std::max(phi[d], 0.0);
+    }
+    return g;
+}
+
+std::vector<std::array<Vec2, 2>> IncompressibleSolver::LimitedGradients(std::span<const Vec2> u,
+                                                                        std::span<const Vec2> ub) const {
+    std::vector<std::array<Vec2, 2>> g(u.size());
+    parallel_for(u.size(), [&](std::size_t i) { g[i] = GradientOf(i, u, ub, true); });
+    return g;
+}
+
+std::vector<std::array<Vec2, 2>> IncompressibleSolver::SkewCellGradients(std::span<const Vec2> u,
+                                                                         std::span<const Vec2> ub) const {
+    std::vector<std::array<Vec2, 2>> g(u.size());
+    for (std::size_t i : skew_cells_) g[i] = GradientOf(i, u, ub, false);
     return g;
 }
 
@@ -223,41 +234,44 @@ std::vector<Vec2> IncompressibleSolver::Rates(std::span<const Vec2> u, std::span
     const auto& faces = geometry_.Faces();
     const double nu = options_.viscosity;
     const bool linear = options_.convection == IncompressibleOptions::Convection::Linear;
-    const std::vector<std::array<Vec2, 2>> g = linear ? VelocityGradients(u, ub, true) : std::vector<std::array<Vec2, 2>>{};
+    const std::vector<std::array<Vec2, 2>> g = linear ? LimitedGradients(u, ub) : std::vector<std::array<Vec2, 2>>{};
     const auto value = [&](std::size_t i, const Vec2& r) {
         if (!linear) return u[i];
         return Vec2{u[i][0] + g[i][0][0] * r[0] + g[i][0][1] * r[1], u[i][1] + g[i][1][0] * r[0] + g[i][1][1] * r[1]};
     };
-    std::vector<Vec2> rate(u.size(), Vec2{0.0, 0.0});
-    for (std::size_t k = 0; k < faces.size(); ++k) {
+    std::vector<Vec2> flux(faces.size());  // out of the owner
+    parallel_for(faces.size(), [&](std::size_t k) {
         const ProjectionFace& f = faces[k];
         const Vec2& uo = u[f.owner];
         const double mass = f.length * q[k];  // out of the owner; 0 on walls
         if (f.neighbour == kNone) {
             const double c = kind_[k] == Kind::Outflow ? 0.0 : nu * f.length / f.distance;
             const Vec2 up = kind_[k] == Kind::Inflow ? ub[k] : value(f.owner, f.from_owner);
-            for (std::size_t d = 0; d < 2; ++d) rate[f.owner][d] -= mass * up[d] - c * (ub[k][d] - uo[d]);
-            continue;
+            for (std::size_t d = 0; d < 2; ++d) flux[k][d] = mass * up[d] - c * (ub[k][d] - uo[d]);
+            return;
         }
         const Vec2& un = u[f.neighbour];
         const Vec2 up = q[k] > 0.0 ? value(f.owner, f.from_owner) : value(f.neighbour, f.from_neighbour);
         const double c = nu * f.length / f.distance;
-        for (std::size_t d = 0; d < 2; ++d) {
-            const double flux = mass * up[d] - c * (un[d] - uo[d]);  // out of the owner
-            rate[f.owner][d] -= flux;
-            rate[f.neighbour][d] += flux;
-        }
-    }
+        for (std::size_t d = 0; d < 2; ++d) flux[k][d] = mass * up[d] - c * (un[d] - uo[d]);
+    });
+    std::vector<Vec2> rate(u.size());
+    parallel_for(u.size(), [&](std::size_t i) {
+        Vec2 sum{0.0, 0.0};
+        for (const CellFace& e : geometry_.FacesOfCells().Of(i))
+            for (std::size_t d = 0; d < 2; ++d) sum[d] += e.owner ? -flux[e.face][d] : flux[e.face][d];
+        rate[i] = sum;
+    });
     if (!skew_.empty() && nu > 0.0) {  // viscous flux missed by the two-point gradient
-        const auto gu = VelocityGradients(u, ub, false);
+        const auto gu = SkewCellGradients(u, ub);
         for (const SkewFace& s : skew_) {
             const ProjectionFace& f = faces[s.face];
             for (std::size_t d = 0; d < 2; ++d)
                 for (std::size_t e = 0; e < 2; ++e) {
-                    const double flux = nu * f.length * s.gradient[e] *
-                                        ((1.0 - s.weight) * gu[f.owner][d][e] + s.weight * gu[f.neighbour][d][e]);
-                    rate[f.owner][d] += flux;
-                    rate[f.neighbour][d] -= flux;
+                    const double missed = nu * f.length * s.gradient[e] *
+                                          ((1.0 - s.weight) * gu[f.owner][d][e] + s.weight * gu[f.neighbour][d][e]);
+                    rate[f.owner][d] += missed;
+                    rate[f.neighbour][d] -= missed;
                 }
         }
     }
@@ -270,26 +284,27 @@ double IncompressibleSolver::EstimateDt(const IncompressibleSolution& solution, 
     if (!(cfl > 0.0 && cfl <= 1.0)) throw std::invalid_argument("IncompressibleSolver: cfl must be in (0, 1]");
     const auto& faces = geometry_.Faces();
     const auto q = solution.FaceVelocityField().Values();
-    std::vector<double> rate(geometry_.CellCount(), 0.0);
     // Limited linear reconstruction keeps each forward-Euler stage bounded for half the upwind step.
     const double convection = options_.convection == IncompressibleOptions::Convection::Linear ? 2.0 : 1.0;
-    for (std::size_t k = 0; k < faces.size(); ++k) {
-        const ProjectionFace& f = faces[k];
-        const bool outflow = f.neighbour == kNone && kind_[k] == Kind::Outflow;
-        const double diffusion = outflow ? 0.0 : options_.viscosity * f.length / f.distance;
-        rate[f.owner] += diffusion + convection * f.length * std::max(q[k], 0.0);
-        if (f.neighbour != kNone) rate[f.neighbour] += diffusion + convection * f.length * std::max(-q[k], 0.0);
-    }
+    std::vector<double> step(geometry_.CellCount());
+    parallel_for(step.size(), [&](std::size_t i) {
+        double rate = 0.0;
+        for (const CellFace& e : geometry_.FacesOfCells().Of(i)) {
+            const ProjectionFace& f = faces[e.face];
+            const bool outflow = f.neighbour == kNone && kind_[e.face] == Kind::Outflow;
+            const double diffusion = outflow ? 0.0 : options_.viscosity * f.length / f.distance;
+            rate += diffusion + convection * f.length * std::max(e.owner ? q[e.face] : -q[e.face], 0.0);
+        }
+        step[i] = geometry_.Areas()[i] / rate;
+    });
     double dt = std::numeric_limits<double>::infinity();
     std::size_t worst = 0;
-    for (std::size_t i = 0; i < rate.size(); ++i) {
-        const double local = geometry_.Areas()[i] / rate[i];
-        if (local < dt) {
-            dt = local;
+    for (std::size_t i = 0; i < step.size(); ++i)
+        if (step[i] < dt) {
+            dt = step[i];
             worst = i;
         }
-    }
-    if (limiting_cell && !rate.empty()) *limiting_cell = fluid_->CellIds()[worst];
+    if (limiting_cell && !step.empty()) *limiting_cell = fluid_->CellIds()[worst];
     return cfl * dt;
 }
 
@@ -303,33 +318,29 @@ WallForce IncompressibleSolver::SolidForce(const IncompressibleSolution& solutio
     const auto& faces = geometry_.Faces();
     const auto u = solution.VelocityField().Values();
     const auto p = solution.PressureField().Values();
-    std::vector<std::array<double, 3>> m(p.size(), {0.0, 0.0, 0.0});
-    std::vector<Vec2> rhs(p.size(), Vec2{0.0, 0.0});
-    for (const ProjectionFace& f : faces) {
-        if (f.neighbour == kNone) continue;
-        const Vec2 dx{f.from_owner[0] - f.from_neighbour[0], f.from_owner[1] - f.from_neighbour[1]};
-        const double w = 1.0 / (dx[0] * dx[0] + dx[1] * dx[1]);
-        const double dp = p[f.neighbour] - p[f.owner];
-        for (const std::size_t i : {f.owner, f.neighbour}) {  // both signs flip together for the neighbour
-            m[i][0] += w * dx[0] * dx[0];
-            m[i][1] += w * dx[0] * dx[1];
-            m[i][2] += w * dx[1] * dx[1];
-            rhs[i][0] += w * dx[0] * dp;
-            rhs[i][1] += w * dx[1] * dp;
-        }
-    }
     WallForce force;
     const double mu = options_.density * options_.viscosity;
-    const auto& ids = fluid_->FaceIds();
-    for (std::size_t k = 0; k < faces.size(); ++k) {
-        if (fluid_->GetFace(ids[k]).Kind() != FaceKind::EmbeddedWall) continue;
+    for (std::size_t k : solid_faces_) {
         const ProjectionFace& f = faces[k];
         const std::size_t i = f.owner;
+        std::array<double, 3> m{0.0, 0.0, 0.0};
+        Vec2 rhs{0.0, 0.0};
+        for (const CellFace& e : geometry_.FacesOfCells().Of(i)) {
+            const ProjectionFace& c = faces[e.face];
+            if (c.neighbour == kNone) continue;
+            // Both signs flip together if the cell is the neighbour.
+            const Vec2 dx{c.from_owner[0] - c.from_neighbour[0], c.from_owner[1] - c.from_neighbour[1]};
+            const double w = 1.0 / (dx[0] * dx[0] + dx[1] * dx[1]), dp = p[c.neighbour] - p[c.owner];
+            m[0] += w * dx[0] * dx[0];
+            m[1] += w * dx[0] * dx[1];
+            m[2] += w * dx[1] * dx[1];
+            rhs[0] += w * dx[0] * dp;
+            rhs[1] += w * dx[1] * dp;
+        }
         double pw = p[i];
-        const double det = m[i][0] * m[i][2] - m[i][1] * m[i][1];
-        if (det > 1e-12 * m[i][0] * m[i][2])  // otherwise: cell value
-            pw += ((m[i][2] * rhs[i][0] - m[i][1] * rhs[i][1]) * f.from_owner[0] +
-                   (m[i][0] * rhs[i][1] - m[i][1] * rhs[i][0]) * f.from_owner[1]) / det;
+        const double det = m[0] * m[2] - m[1] * m[1];
+        if (det > 1e-12 * m[0] * m[2])  // otherwise: cell value
+            pw += ((m[2] * rhs[0] - m[1] * rhs[1]) * f.from_owner[0] + (m[0] * rhs[1] - m[1] * rhs[0]) * f.from_owner[1]) / det;
         for (std::size_t d = 0; d < 2; ++d) {
             force.pressure[d] += pw * f.normal[d] * f.length;
             force.viscous[d] += mu * u[i][d] / f.distance * f.length;  // the solid is stationary
@@ -357,7 +368,7 @@ IncompressibleStepResult IncompressibleSolver::Advance(IncompressibleSolution& s
         q = FaceVelocities(u, ub1);
         std::vector<Vec2> G(n);
         if (!skew_.empty()) {  // face gradient missed by the two-point formula, from the latest pressure
-            projection_.CellGradient(p, G);
+            for (std::size_t i : skew_cells_) G[i] = projection_.GradientOf(i, p);
             for (const SkewFace& s : skew_) {
                 const ProjectionFace& f = faces[s.face];
                 for (std::size_t e = 0; e < 2; ++e)
@@ -366,10 +377,10 @@ IncompressibleStepResult IncompressibleSolver::Advance(IncompressibleSolution& s
         }
         const ProjectionResult pr = projection_.Project(q, scale, p);
         projection_.CellGradient(p, G);
-        for (std::size_t i = 0; i < n; ++i) {
+        parallel_for(n, [&](std::size_t i) {
             u[i][0] -= scale * G[i][0];
             u[i][1] -= scale * G[i][1];
-        }
+        });
         result.pressure_iterations += pr.iterations;
         result.pressure_residual = pr.residual;
         result.predicted_divergence = std::max(result.predicted_divergence, pr.max_divergence_before);
@@ -380,28 +391,28 @@ IncompressibleStepResult IncompressibleSolver::Advance(IncompressibleSolution& s
     const double rho = options_.density;
     std::vector<Vec2> u(n);
     const std::vector<Vec2> r0 = Rates(u0, q0, ub0);
-    for (std::size_t i = 0; i < n; ++i)
+    parallel_for(n, [&](std::size_t i) {
         for (std::size_t d = 0; d < 2; ++d) u[i][d] = u0[i][d] + dt * r0[i][d] / areas[i];
+    });
     project(u, dt / rho);
     if (options_.integrator == IncompressibleOptions::TimeIntegrator::SspRk2) {
         // Heun: u^{n+1} = ½ u^n + ½ (u1 + dt L(u1)), projected with s = dt/(2ρ).
         const std::vector<Vec2> r1 = Rates(u, q, ub1);
-        for (std::size_t i = 0; i < n; ++i)
+        parallel_for(n, [&](std::size_t i) {
             for (std::size_t d = 0; d < 2; ++d) u[i][d] = 0.5 * u0[i][d] + 0.5 * (u[i][d] + dt * r1[i][d] / areas[i]);
+        });
         project(u, 0.5 * dt / rho);
     }
 
     // F. Mass conservation in every cell, and finite values.
-    std::vector<double> net(n, 0.0), magnitude(n, 0.0);
-    for (std::size_t k = 0; k < faces.size(); ++k) {
-        const ProjectionFace& f = faces[k];
-        net[f.owner] += f.length * q[k];
-        magnitude[f.owner] += f.length * std::fabs(q[k]);
-        if (f.neighbour != kNone) {
-            net[f.neighbour] -= f.length * q[k];
-            magnitude[f.neighbour] += f.length * std::fabs(q[k]);
+    std::vector<double> net(n), magnitude(n);
+    parallel_for(n, [&](std::size_t i) {
+        for (const CellFace& e : geometry_.FacesOfCells().Of(i)) {
+            const double flux = faces[e.face].length * q[e.face];
+            net[i] += e.owner ? flux : -flux;
+            magnitude[i] += std::fabs(flux);
         }
-    }
+    });
     const double scale = *std::max_element(magnitude.begin(), magnitude.end());
     for (std::size_t i = 0; i < n; ++i) {
         const bool finite = std::isfinite(u[i][0]) && std::isfinite(u[i][1]) && std::isfinite(p[i]);

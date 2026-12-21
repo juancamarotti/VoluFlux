@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "cfd/core/parallel.hpp"
 #include "cfd/fluid/incompressible/algebraic_multigrid.hpp"
 #include "cfd/fluid/incompressible/incomplete_cholesky.hpp"
 #include "cfd/fluid/incompressible/solver_failure.hpp"
@@ -76,13 +77,14 @@ void PressureProjection::Divergence(std::span<const double> q, std::span<double>
     const auto& areas = geometry_->Areas();
     require_size(q.size(), faces.size(), "face array");
     require_size(div.size(), areas.size(), "cell array");
-    std::fill(div.begin(), div.end(), 0.0);
-    for (std::size_t k = 0; k < faces.size(); ++k) {
-        const ProjectionFace& f = faces[k];
-        div[f.owner] += f.length * q[k];
-        if (f.neighbour != ProjectionFace::kNone) div[f.neighbour] -= f.length * q[k];
-    }
-    for (std::size_t i = 0; i < areas.size(); ++i) div[i] /= areas[i];
+    parallel_for(areas.size(), [&](std::size_t i) {
+        double sum = 0.0;
+        for (const CellFace& e : geometry_->FacesOfCells().Of(i)) {
+            const double flux = faces[e.face].length * q[e.face];
+            sum += e.owner ? flux : -flux;
+        }
+        div[i] = sum / areas[i];
+    });
 }
 
 double PressureProjection::MaxDivergence(std::span<const double> q) const {
@@ -97,7 +99,7 @@ void PressureProjection::FaceGradient(std::span<const double> p, std::span<doubl
     const auto& faces = geometry_->Faces();
     require_size(p.size(), geometry_->CellCount(), "cell array");
     require_size(g.size(), faces.size(), "face array");
-    for (std::size_t k = 0; k < faces.size(); ++k) {
+    parallel_for(faces.size(), [&](std::size_t k) {
         const ProjectionFace& f = faces[k];
         if (f.neighbour != ProjectionFace::kNone)
             g[k] = (p[f.neighbour] - p[f.owner]) / f.distance;
@@ -105,43 +107,44 @@ void PressureProjection::FaceGradient(std::span<const double> p, std::span<doubl
             g[k] = ((homogeneous ? 0.0 : boundary_pressure_[k]) - p[f.owner]) / f.distance;
         else
             g[k] = 0.0;
+    });
+}
+
+Vec2 PressureProjection::GradientOf(std::size_t i, std::span<const double> p, bool homogeneous) const {
+    std::array<double, 3> m{0.0, 0.0, 0.0};  // weighted normal matrix: xx, xy, yy
+    Vec2 rhs{0.0, 0.0};
+    for (const CellFace& e : geometry_->FacesOfCells().Of(i)) {
+        const ProjectionFace& f = geometry_->Faces()[e.face];
+        Vec2 dx = f.from_owner;
+        double value = 0.0;
+        if (f.neighbour != ProjectionFace::kNone) {
+            const Vec2 line{f.from_owner[0] - f.from_neighbour[0], f.from_owner[1] - f.from_neighbour[1]};  // x_N − x_O
+            dx = e.owner ? line : Vec2{-line[0], -line[1]};
+            value = p[e.owner ? f.neighbour : f.owner];
+        } else if (fixed_[e.face]) {
+            value = homogeneous ? 0.0 : boundary_pressure_[e.face];
+        } else {
+            continue;
+        }
+        const double w = 1.0 / (dx[0] * dx[0] + dx[1] * dx[1]), dp = value - p[i];
+        m[0] += w * dx[0] * dx[0];
+        m[1] += w * dx[0] * dx[1];
+        m[2] += w * dx[1] * dx[1];
+        rhs[0] += w * dx[0] * dp;
+        rhs[1] += w * dx[1] * dp;
     }
+    const double trace = m[0] + m[2], det = m[0] * m[2] - m[1] * m[1];
+    if (det > 1e-6 * trace * trace)
+        return {(m[2] * rhs[0] - m[1] * rhs[1]) / det, (m[0] * rhs[1] - m[1] * rhs[0]) / det};
+    if (trace > 0.0) return {rhs[0] / trace, rhs[1] / trace};  // neighbours on one line: gradient along that line
+    return {0.0, 0.0};
 }
 
 void PressureProjection::CellGradient(std::span<const double> p, std::span<Vec2> G, bool homogeneous) const {
-    const auto& faces = geometry_->Faces();
     const std::size_t n = geometry_->CellCount();
     require_size(p.size(), n, "cell array");
     require_size(G.size(), n, "gradient array");
-    std::vector<std::array<double, 3>> m(n, {0.0, 0.0, 0.0});  // weighted normal matrix: xx, xy, yy
-    std::vector<Vec2> rhs(n, Vec2{0.0, 0.0});
-    const auto add = [&](std::size_t i, const Vec2& dx, double dp) {
-        const double w = 1.0 / (dx[0] * dx[0] + dx[1] * dx[1]);
-        m[i][0] += w * dx[0] * dx[0];
-        m[i][1] += w * dx[0] * dx[1];
-        m[i][2] += w * dx[1] * dx[1];
-        rhs[i][0] += w * dx[0] * dp;
-        rhs[i][1] += w * dx[1] * dp;
-    };
-    for (std::size_t k = 0; k < faces.size(); ++k) {
-        const ProjectionFace& f = faces[k];
-        if (f.neighbour != ProjectionFace::kNone) {
-            const Vec2 dx{f.from_owner[0] - f.from_neighbour[0], f.from_owner[1] - f.from_neighbour[1]};  // x_N − x_O
-            add(f.owner, dx, p[f.neighbour] - p[f.owner]);
-            add(f.neighbour, {-dx[0], -dx[1]}, p[f.owner] - p[f.neighbour]);
-        } else if (fixed_[k]) {
-            add(f.owner, f.from_owner, (homogeneous ? 0.0 : boundary_pressure_[k]) - p[f.owner]);
-        }
-    }
-    for (std::size_t i = 0; i < n; ++i) {
-        const double trace = m[i][0] + m[i][2], det = m[i][0] * m[i][2] - m[i][1] * m[i][1];
-        if (det > 1e-6 * trace * trace)
-            G[i] = {(m[i][2] * rhs[i][0] - m[i][1] * rhs[i][1]) / det, (m[i][0] * rhs[i][1] - m[i][1] * rhs[i][0]) / det};
-        else if (trace > 0.0)  // neighbours on one line: gradient along that line
-            G[i] = {rhs[i][0] / trace, rhs[i][1] / trace};
-        else
-            G[i] = {0.0, 0.0};
-    }
+    parallel_for(n, [&](std::size_t i) { G[i] = GradientOf(i, p, homogeneous); });
 }
 
 CgResult PressureProjection::SolvePressure(std::span<const double> rhs, std::span<double> p,
@@ -191,11 +194,12 @@ ProjectionResult PressureProjection::Project(std::span<double> q, double scale, 
     // The boundary flux of every region must cancel, otherwise no
     // divergence-free correction exists (walls are impermeable: it is 0).
     std::vector<double> net(geometry_->RegionCount(), 0.0), scale_sum(geometry_->RegionCount(), 0.0);
-    for (std::size_t k = 0; k < faces.size(); ++k) {
-        const ProjectionFace& f = faces[k];
-        scale_sum[region[f.owner]] += f.length * std::fabs(q[k]);
-        if (f.neighbour == ProjectionFace::kNone) net[region[f.owner]] += f.length * q[k];
-    }
+    for (std::size_t k : geometry_->BoundaryFaces()) net[region[faces[k].owner]] += faces[k].length * q[k];
+    bool check = false;
+    for (std::size_t r = 0; r < net.size(); ++r) check = check || (!open_[r] && net[r] != 0.0);
+    if (check)
+        for (std::size_t k = 0; k < faces.size(); ++k)
+            scale_sum[region[faces[k].owner]] += faces[k].length * std::fabs(q[k]);
     for (std::size_t r = 0; r < net.size(); ++r)
         if (!open_[r] && std::fabs(net[r]) > 1e-12 * scale_sum[r] + 1e-300) {
             std::ostringstream s;
@@ -209,24 +213,21 @@ ProjectionResult PressureProjection::Project(std::span<double> q, double scale, 
     ProjectionResult result{};
     for (double d : div) result.max_divergence_before = std::max(result.max_divergence_before, std::fabs(d));
     std::vector<double> rhs(areas.size());
-    for (std::size_t i = 0; i < areas.size(); ++i) rhs[i] = -div[i] * areas[i] / scale;
+    parallel_for(areas.size(), [&](std::size_t i) { rhs[i] = -div[i] * areas[i] / scale; });
     if (!homogeneous)
-        for (std::size_t k = 0; k < faces.size(); ++k)
+        for (std::size_t k : geometry_->BoundaryFaces())
             if (fixed_[k]) rhs[faces[k].owner] += faces[k].length * boundary_pressure_[k] / faces[k].distance;
     // Reference: the cell flux magnitudes, ‖Σ_f A_f |q_f|‖ / s.
-    std::vector<double> flux(areas.size(), 0.0);
-    for (std::size_t k = 0; k < faces.size(); ++k) {
-        flux[faces[k].owner] += faces[k].length * std::fabs(q[k]);
-        if (faces[k].neighbour != ProjectionFace::kNone) flux[faces[k].neighbour] += faces[k].length * std::fabs(q[k]);
-    }
-    double reference = 0.0;
-    for (double f : flux) reference += f * f;
-    reference = std::sqrt(reference) / scale;
+    const double reference = std::sqrt(parallel_sum(areas.size(), [&](std::size_t i) {
+        double flux = 0.0;
+        for (const CellFace& e : geometry_->FacesOfCells().Of(i)) flux += faces[e.face].length * std::fabs(q[e.face]);
+        return flux * flux;
+    })) / scale;
     std::vector<double> p(pressure.begin(), pressure.end());
     const CgResult cg = SolvePressure(rhs, p, reference);  // throws before anything is modified
     std::vector<double> g(faces.size());
     FaceGradient(p, g, homogeneous);
-    for (std::size_t k = 0; k < faces.size(); ++k) q[k] -= scale * g[k];
+    parallel_for(faces.size(), [&](std::size_t k) { q[k] -= scale * g[k]; });
     std::copy(p.begin(), p.end(), pressure.begin());
     result.iterations = cg.iterations;
     result.residual = cg.residual;

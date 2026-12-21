@@ -1,6 +1,7 @@
 #include "simulation.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -11,10 +12,12 @@
 #include <vector>
 
 #include "cfd/core/model.hpp"
+#include "cfd/core/parallel.hpp"
 #include "cfd/fluid/compressible/compressible_euler_solver.hpp"
 #include "cfd/fluid/incompressible/incompressible_solver.hpp"
 #include "cfd/fv/boundary_tags.hpp"
 #include "cfd/fv/cut_cell_builder.hpp"
+#include "cfd/io/diagnostics_evaluator.hpp"
 #include "cfd/io/diagnostics_writer.hpp"
 #include "cfd/io/vtk_writer.hpp"
 
@@ -64,6 +67,29 @@ void log_mesh(const ModelPart& fluid, const fv::CartesianGrid& grid, const fv::G
         << ")\n";
 }
 
+/// @brief Wall-clock time of a run, with the snapshot output counted apart.
+class RunTimer {
+public:
+    /// @brief Call `write()` and count its time as output.
+    template <class Write>
+    void Output(const Write& write) {
+        const auto start = Clock::now();
+        write();
+        output_ += Clock::now() - start;
+    }
+    /// @brief Log the times since construction and the number of threads.
+    void Log(std::ostream& log) const {
+        const std::chrono::duration<double> total = Clock::now() - start_;
+        log << "time stepping " << (total - output_).count() << " s on " << thread_count() << " thread(s), output "
+            << output_.count() << " s\n";
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point start_ = Clock::now();
+    std::chrono::duration<double> output_{0.0};
+};
+
 /// @brief Log the cell that limits the first time step; warn if it is a small cut cell.
 void log_limiting_cell(const ModelPart& fluid, const fv::CartesianGrid& grid, double dt, CellId limiting,
                        std::ostream& log) {
@@ -105,12 +131,11 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
            "pressure_force_x,pressure_force_y,viscous_force_x,viscous_force_y\n";
     const double rho = cfg.incompressible.options.density;
     const auto kinetic_energy = [&] {
-        double e = 0.0;
-        for (CellId id : fluid.CellIds()) {
-            const Vec2& u = solution.Velocity(id);
-            e += 0.5 * rho * (u[0] * u[0] + u[1] * u[1]) * fluid.GetCell(id).Area();
-        }
-        return e;
+        const auto u = solution.VelocityField().Values();
+        const auto& areas = solver.Geometry().Areas();
+        return parallel_sum(areas.size(), [&](std::size_t i) {
+            return 0.5 * rho * (u[i][0] * u[i][0] + u[i][1] * u[i][1]) * areas[i];
+        });
     };
     const auto write_force = [&] {
         const inc::WallForce f = solver.SolidForce(solution);
@@ -135,6 +160,7 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
     const double dt0 = solver.EstimateDt(solution, cfg.cfl, &limiting);
     log_limiting_cell(fluid, grid, dt0, limiting, log);
 
+    RunTimer timer;
     const double end = cfg.end_time;
     std::size_t total_iterations = 0;
     double worst_divergence = 0.0;
@@ -149,14 +175,15 @@ void run_incompressible(const io::RunConfig& cfg, const ModelPart& fluid, const 
             << r.pressure_residual << ',' << r.max_divergence << ',' << kinetic_energy();
         write_force();
         if (solution.Step() % cfg.output.write_every == 0) {
-            write_snapshot();
+            timer.Output(write_snapshot);
             last_written = solution.Step();
             log << "step " << solution.Step() << "  t = " << solution.Time() << "  dt = " << r.dt
                 << "  pressure iterations = " << r.pressure_iterations << "  max divergence = " << r.max_divergence
                 << "\n";
         }
     }
-    if (last_written != solution.Step()) write_snapshot();
+    if (last_written != solution.Step()) timer.Output(write_snapshot);
+    timer.Log(log);
     if (!csv) throw std::runtime_error((out / "diagnostics.csv").string() + ": write failed");
     log << "finished: " << solution.Step() << " steps, t = " << solution.Time() << ", " << total_iterations
         << " pressure iterations, largest divergence " << worst_divergence << ", " << snapshots.size()
@@ -180,6 +207,7 @@ void run_compressible(const io::RunConfig& cfg, ModelPart& fluid, const fv::Cart
 
     const auto& out = cfg.output.directory;
     std::filesystem::create_directories(out);
+    const io::DiagnosticsEvaluator evaluator(fluid, cfg.gamma, cfg.solver.wall_pressure);
     io::DiagnosticsWriter diagnostics(out / "diagnostics.csv");
     std::vector<std::pair<double, std::string>> snapshots;
     const auto write_snapshot = [&] {
@@ -188,7 +216,7 @@ void run_compressible(const io::RunConfig& cfg, ModelPart& fluid, const fv::Cart
         snapshots.emplace_back(solution.Time(), name);
         io::write_pvd(out / "run.pvd", snapshots);
     };
-    diagnostics.Append(0, 0.0, 0.0, io::compute_diagnostics(fluid, solution, cfg.gamma, cfg.solver.wall_pressure));
+    diagnostics.Append(0, 0.0, 0.0, evaluator.Evaluate(solution));
     write_snapshot();
     std::size_t last_written = 0;
 
@@ -196,6 +224,7 @@ void run_compressible(const io::RunConfig& cfg, ModelPart& fluid, const fv::Cart
     const double dt0 = solver.EstimateDt(solution, cfg.cfl, &limiting);
     log_limiting_cell(fluid, grid, dt0, limiting, log);
 
+    RunTimer timer;
     const double end = cfg.end_time;
     std::size_t total_retries = 0;
     while (end - solution.Time() > 1e-12 * end) {
@@ -205,16 +234,17 @@ void run_compressible(const io::RunConfig& cfg, ModelPart& fluid, const fv::Cart
         if (r.retries > 0)
             log << "warning: step " << solution.Step() << " needed " << r.retries << " halving(s); accepted dt "
                 << r.accepted_dt << "\n";
-        const io::Diagnostics d = io::compute_diagnostics(fluid, solution, cfg.gamma, cfg.solver.wall_pressure);
+        const io::Diagnostics d = evaluator.Evaluate(solution);
         diagnostics.Append(solution.Step(), solution.Time(), r.accepted_dt, d);
         if (solution.Step() % cfg.output.write_every == 0) {
-            write_snapshot();
+            timer.Output(write_snapshot);
             last_written = solution.Step();
             log << "step " << solution.Step() << "  t = " << solution.Time() << "  dt = " << r.accepted_dt
                 << "  min rho = " << d.min_density << "  min p = " << d.min_pressure << "\n";
         }
     }
-    if (last_written != solution.Step()) write_snapshot();
+    if (last_written != solution.Step()) timer.Output(write_snapshot);
+    timer.Log(log);
     log << "finished: " << solution.Step() << " steps, t = " << solution.Time() << ", " << total_retries
         << " retries, " << snapshots.size() << " snapshots in " << out.string() << "\n";
 }

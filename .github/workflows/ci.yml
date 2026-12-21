@@ -24,7 +24,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build libboost-dev nlohmann-json3-dev
+          sudo apt-get install -y --no-install-recommends ninja-build libboost-dev nlohmann-json3-dev libomp-dev
       - name: Configure
         run: |
           if [ "${{ matrix.compiler }}" = gcc ]; then CXX=g++; else CXX=clang++; fi
@@ -35,7 +35,7 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build -j 4 --output-on-failure
 
   sanitizers:
     name: clang ASan+UBSan
@@ -45,7 +45,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build libboost-dev nlohmann-json3-dev
+          sudo apt-get install -y --no-install-recommends ninja-build libboost-dev nlohmann-json3-dev libomp-dev
       - name: Configure
         run: |
           cmake -S . -B build -G Ninja \
@@ -59,7 +59,7 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build -j 4 --output-on-failure
 
   docs:
     name: Doxygen

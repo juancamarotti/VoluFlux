@@ -1,12 +1,16 @@
 #include "cfd/fluid/incompressible/sparse_matrix.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
+
+#include "cfd/core/parallel.hpp"
 
 namespace cfd::fluid::incompressible {
 
 SparseMatrix::SparseMatrix(std::size_t rows, std::size_t columns, std::vector<Triplet> triplets)
     : column_count_(columns) {
+    if (columns > std::numeric_limits<std::uint32_t>::max()) throw std::invalid_argument("SparseMatrix: too many columns");
     for (const Triplet& t : triplets)
         if (t.row >= rows || t.column >= columns) throw std::invalid_argument("SparseMatrix: entry index out of range");
     std::sort(triplets.begin(), triplets.end(),
@@ -18,7 +22,7 @@ SparseMatrix::SparseMatrix(std::size_t rows, std::size_t columns, std::vector<Tr
             values_.back() += t.value;  // duplicate: sum
             continue;
         }
-        columns_.push_back(t.column);
+        columns_.push_back(static_cast<std::uint32_t>(t.column));
         values_.push_back(t.value);
         ++row_start_[t.row + 1];
         last_row = t.row;
@@ -29,16 +33,16 @@ SparseMatrix::SparseMatrix(std::size_t rows, std::size_t columns, std::vector<Tr
 void SparseMatrix::Multiply(std::span<const double> x, std::span<double> y) const {
     const std::size_t n = Size();
     if (x.size() != column_count_ || y.size() != n) throw std::invalid_argument("SparseMatrix::Multiply: size mismatch");
-    for (std::size_t r = 0; r < n; ++r) {
+    parallel_for(n, [&](std::size_t r) {
         double sum = 0.0;
         for (std::size_t k = row_start_[r]; k < row_start_[r + 1]; ++k) sum += values_[k] * x[columns_[k]];
         y[r] = sum;
-    }
+    });
 }
 
 SparseMatrix SparseMatrix::Transposed() const {
     SparseMatrix T(column_count_, Size(), {});
-    for (std::size_t c : columns_) ++T.row_start_[c + 1];
+    for (std::uint32_t c : columns_) ++T.row_start_[c + 1];
     for (std::size_t r = 0; r < column_count_; ++r) T.row_start_[r + 1] += T.row_start_[r];
     T.columns_.resize(NonZeros());
     T.values_.resize(NonZeros());
@@ -46,7 +50,7 @@ SparseMatrix SparseMatrix::Transposed() const {
     for (std::size_t r = 0; r < Size(); ++r)
         for (std::size_t k = row_start_[r]; k < row_start_[r + 1]; ++k) {
             const std::size_t at = next[columns_[k]]++;
-            T.columns_[at] = r;  // rows are visited in order, so the columns are increasing
+            T.columns_[at] = static_cast<std::uint32_t>(r);  // rows are visited in order, so the columns are increasing
             T.values_[at] = values_[k];
         }
     return T;
@@ -57,12 +61,12 @@ SparseMatrix SparseMatrix::Times(const SparseMatrix& B) const {
     SparseMatrix C(Size(), B.column_count_, {});
     std::vector<double> sum(B.column_count_, 0.0);
     std::vector<std::size_t> last_row(B.column_count_, Size());  // row in which a column was last used
-    std::vector<std::size_t> used;
+    std::vector<std::uint32_t> used;
     for (std::size_t r = 0; r < Size(); ++r) {
         used.clear();
         for (std::size_t k = row_start_[r]; k < row_start_[r + 1]; ++k)
             for (std::size_t m = B.row_start_[columns_[k]]; m < B.row_start_[columns_[k] + 1]; ++m) {
-                const std::size_t c = B.columns_[m];
+                const std::uint32_t c = B.columns_[m];
                 if (last_row[c] != r) {
                     last_row[c] = r;
                     sum[c] = 0.0;
@@ -71,7 +75,7 @@ SparseMatrix SparseMatrix::Times(const SparseMatrix& B) const {
                 sum[c] += values_[k] * B.values_[m];
             }
         std::sort(used.begin(), used.end());
-        for (std::size_t c : used) {
+        for (std::uint32_t c : used) {
             C.columns_.push_back(c);
             C.values_.push_back(sum[c]);
         }

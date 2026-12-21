@@ -10,6 +10,8 @@ core/include/cfd/core/   one header per class:
   measures.hpp    polygon area/centroid, segment measures
   node.hpp, cell.hpp, face.hpp, condition.hpp   entities (+ CellKind, FaceKind)
   model_part.hpp, model.hpp, cell_field.hpp, face_field.hpp
+  cell_faces.hpp  faces of every cell, for the gather loops
+  parallel.hpp    parallel_for, parallel_sum (the only OpenMP code)
 geometry/include/cfd/geometry/   cfd::geometry — polygon validation, subtraction (Boost.Geometry)
 finite_volume/include/cfd/fv/    cfd::fv — CartesianGrid, GridCellMap, CutCellBuilder,
                                  boundary tags, closure check
@@ -134,6 +136,22 @@ them together.
   from the force the solver applies by the reconstruction error.
 - Rest-state test tolerance: every conserved component stays within `1e-12` of the
   initial value over 50 steps (oblique, grid-aligned and circular solids).
+
+## Parallel loops
+
+Both solvers run on several threads with OpenMP (`core/parallel.hpp`; optional, CMake
+option `CFD_ENABLE_OPENMP`). Results are identical bit for bit for every number of
+threads, and without OpenMP:
+
+- a face loop only writes the flux of its own face; every cell then gathers the fluxes
+  of its faces (`CellFaces`) in increasing face order. No two threads write to the same
+  cell, and the sums are rounded as in a serial loop over the faces;
+- `parallel_sum` adds blocks of 1024 terms and then the block sums in order;
+- if several indices throw, the exception of the lowest one is rethrown.
+
+Mesh generation, file output and the set-up of the multigrid levels are serial, and so is
+the `incomplete_cholesky` preconditioner. The gain is limited by the memory speed and, on
+small grids, by the cost of starting the threads.
 
 ## Known limitations
 

@@ -5,6 +5,8 @@ function(cfd_add_test name)
   target_link_libraries(${name} PRIVATE ${ARGN} cfd_options)
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   add_test(NAME ${name} COMMAND ${name})
+  # One thread per test: CTest runs several tests at once (test_parallel sets its own number).
+  set_tests_properties(${name} PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=1")
 endfunction()
 
 cfd_add_test(test_measures cfd::core)
@@ -18,6 +20,7 @@ cfd_add_test(test_incompressible_projection cfd::fluid_dynamics cfd::finite_volu
 cfd_add_test(test_incompressible_solver cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_open cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_incompressible_second_order cfd::fluid_dynamics cfd::finite_volume)
+cfd_add_test(test_parallel cfd::fluid_dynamics cfd::finite_volume)
 cfd_add_test(test_io cfd::io cfd::finite_volume)
 target_compile_definitions(test_io PRIVATE CFD_TEST_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/io_output")
 
@@ -65,10 +68,27 @@ foreach(entry ${cli_failures})
                    -DARGS=run\;${CMAKE_CURRENT_SOURCE_DIR}/${config}\;--output-dir\;${CMAKE_CURRENT_BINARY_DIR}/rejected
                    -DEXPECT_CODE=1 -DPATTERN=${pattern} -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_failure.cmake)
 endforeach()
+# --threads is accepted, and rejected unless it is a positive number.
+add_test(NAME cli_threads
+         COMMAND cfd_playground run ${CMAKE_CURRENT_SOURCE_DIR}/data/cavity_small.json --threads 2
+                 --output-dir ${CMAKE_CURRENT_BINARY_DIR}/example_output/cavity_small_threads)
+add_test(NAME cli_rejects_threads
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:cfd_playground>
+                 -DARGS=run\;${CMAKE_CURRENT_SOURCE_DIR}/data/cavity_small.json\;--threads\;0 -DEXPECT_CODE=2
+                 -DPATTERN=usage -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_failure.cmake)
 add_test(NAME cli_rejects_usage
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:cfd_playground> -DARGS=frobnicate -DEXPECT_CODE=2
                  -DPATTERN=usage -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_failure.cmake)
-cfd_add_test(test_verification cfd::fluid_dynamics cfd::finite_volume)
+# The slow verification cases run as separate CTest entries, so ctest -j can spread them.
+add_executable(test_verification test_verification.cpp)
+target_link_libraries(test_verification PRIVATE cfd::fluid_dynamics cfd::finite_volume cfd_options)
+target_include_directories(test_verification PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+set(parts 8)
+foreach(part RANGE 1 ${parts})
+  math(EXPR index "${part} - 1")
+  add_test(NAME test_verification_${part} COMMAND test_verification)
+  set_tests_properties(test_verification_${part} PROPERTIES ENVIRONMENT "CFD_TEST_PART=${index}/${parts};OMP_NUM_THREADS=1")
+endforeach()
 
 # Inspect the exported example snapshots (needs Python 3, standard library only).
 find_package(Python3 COMPONENTS Interpreter QUIET)

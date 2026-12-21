@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "cfd/core/parallel.hpp"
+
 namespace cfd::fluid::incompressible {
 namespace {
 
@@ -172,14 +174,14 @@ void AlgebraicMultigrid::Smooth(const Level& level, std::span<const double> r, s
     const double upper = level.max_eigenvalue, lower = upper / kSmootherRange;
     const double centre = 0.5 * (upper + lower), half = 0.5 * (upper - lower), sigma = centre / half;
     double rho = 1.0 / sigma;
-    for (std::size_t i = 0; i < n; ++i) c[i] = level.d[i] = inverse[i] * r[i] / centre;
+    parallel_for(n, [&](std::size_t i) { c[i] = level.d[i] = inverse[i] * r[i] / centre; });
     for (int step = 1; step < kSmootherDegree; ++step) {
         level.A.Multiply(c, level.t);
         const double next = 1.0 / (2.0 * sigma - rho);
-        for (std::size_t i = 0; i < n; ++i) {
+        parallel_for(n, [&](std::size_t i) {
             level.d[i] = next * rho * level.d[i] + 2.0 * next / half * inverse[i] * (r[i] - level.t[i]);
             c[i] += level.d[i];
-        }
+        });
         rho = next;
     }
 }
@@ -194,15 +196,15 @@ void AlgebraicMultigrid::Cycle(std::size_t index, std::span<const double> b, std
     const std::size_t n = b.size();
     Smooth(level, b, x);
     level.A.Multiply(x, level.t);
-    for (std::size_t i = 0; i < n; ++i) level.r[i] = b[i] - level.t[i];
+    parallel_for(n, [&](std::size_t i) { level.r[i] = b[i] - level.t[i]; });
     level.R.Multiply(level.r, coarse.b);
     Cycle(index + 1, coarse.b, coarse.x);
     level.P.Multiply(coarse.x, level.c);
-    for (std::size_t i = 0; i < n; ++i) x[i] += level.c[i];
+    parallel_for(n, [&](std::size_t i) { x[i] += level.c[i]; });
     level.A.Multiply(x, level.t);
-    for (std::size_t i = 0; i < n; ++i) level.r[i] = b[i] - level.t[i];
+    parallel_for(n, [&](std::size_t i) { level.r[i] = b[i] - level.t[i]; });
     Smooth(level, level.r, level.c);
-    for (std::size_t i = 0; i < n; ++i) x[i] += level.c[i];
+    parallel_for(n, [&](std::size_t i) { x[i] += level.c[i]; });
 }
 
 void AlgebraicMultigrid::Apply(std::span<const double> r, std::span<double> z) const {

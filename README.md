@@ -25,6 +25,7 @@
   walls that can move tangentially (lid-driven cavity), inflow and outflow
   boundaries, and the pressure and viscous force on the solid. Validated against Ghia et al.;
   see [docs/incompressible.md](docs/incompressible.md).
+- Runs on **several threads** (OpenMP), with identical results for any number of them.
 - Places a **solid of any polygonal shape** (airfoil, ramp, obstacle) in a regular
   grid. Cells cut by the solid follow its exact outline, and very small ones are
   merged with a neighbour so they do not slow the run down.

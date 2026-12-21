@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <string>
 
@@ -21,9 +22,26 @@ inline void fail(const char* file, int line, const std::string& msg) {
     ++failure_count();
 }
 
-/// @brief Run one test function; an escaping exception counts as a failure.
+/// @brief True if this process should run the next test. With the environment
+///        variable CFD_TEST_PART="i/n" it runs tests i, i+n, i+2n, ... (from 0),
+///        so n processes together run every test once. Not set: every test.
+inline bool selected() {
+    static unsigned next = 0;
+    const unsigned index = next++;
+    const char* part = std::getenv("CFD_TEST_PART");
+    if (!part) return true;
+    unsigned i = 0, n = 0;
+    if (std::sscanf(part, "%u/%u", &i, &n) != 2 || i >= n) {
+        fail("CFD_TEST_PART", 0, std::string("invalid value ") + part);
+        return true;
+    }
+    return index % n == i;
+}
+
+/// @brief Run one test function if selected(); an escaping exception counts as a failure.
 template <class Fn>
 void run(const char* name, Fn&& fn) {
+    if (!selected()) return;
     try {
         fn();
     } catch (const std::exception& e) {

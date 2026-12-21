@@ -5,6 +5,7 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "cfd/core/parallel.hpp"
 #include "cfd/fluid/compressible/fluxes.hpp"
 #include "cfd/fluid/compressible/ideal_gas.hpp"
 #include "cfd/fluid/compressible/inadmissible_state.hpp"
@@ -50,6 +51,7 @@ CompressibleEulerSolver::CompressibleEulerSolver(const ModelPart& fluid, double 
         farfield_ = to_conserved(*boundaries.FarfieldState(), gamma_);
     }
     const std::size_t n = cell_ids_.size();
+    cell_faces_ = CellFaces(n, faces_);
     residual_.resize(n);
     stage_residual_.resize(n);
     stage_.resize(n);
@@ -83,56 +85,50 @@ void CompressibleEulerSolver::RequireBound(const FluidSolution& solution) const 
 void CompressibleEulerSolver::Reconstruct(const std::vector<Conserved>& U) const {
     const std::size_t n = U.size();
     prim_.resize(n);
-    grad_.assign(n, {});
-    std::vector<Values> lo(n), hi(n);
-    std::vector<std::array<Vec2, 4>> rhs(n);
-    for (std::size_t i = 0; i < n; ++i) {
+    grad_.resize(n);
+    parallel_for(n, [&](std::size_t i) {
         const Primitive w = to_primitive(U[i], gamma_);
-        prim_[i] = lo[i] = hi[i] = {w.rho, w.u, w.v, w.p};
-    }
-    for (const FaceData& f : faces_) {
-        if (f.neighbour == kNone) continue;
-        const std::size_t o = f.owner, m = f.neighbour;
-        const Vec2 d{f.from_owner[0] - f.from_neighbour[0], f.from_owner[1] - f.from_neighbour[1]};  // x_m - x_o
-        const double w = 1.0 / (d[0] * d[0] + d[1] * d[1]);
-        for (std::size_t k = 0; k < 4; ++k) {
-            const double diff = w * (prim_[m][k] - prim_[o][k]);
-            for (std::size_t c : {o, m}) {
-                rhs[c][k][0] += diff * d[0];
-                rhs[c][k][1] += diff * d[1];
+        prim_[i] = {w.rho, w.u, w.v, w.p};
+    });
+    parallel_for(n, [&](std::size_t i) {
+        Values lo = prim_[i], hi = prim_[i];
+        std::array<Vec2, 4> rhs{};
+        for (const CellFace& e : cell_faces_.Of(i)) {
+            const FaceData& f = faces_[e.face];
+            if (f.neighbour == kNone) continue;
+            const std::size_t o = f.owner, m = f.neighbour, other = e.owner ? m : o;
+            const Vec2 d{f.from_owner[0] - f.from_neighbour[0], f.from_owner[1] - f.from_neighbour[1]};  // x_m - x_o
+            const double w = 1.0 / (d[0] * d[0] + d[1] * d[1]);
+            for (std::size_t k = 0; k < 4; ++k) {
+                const double diff = w * (prim_[m][k] - prim_[o][k]);  // same for both cells: both signs flip
+                rhs[k][0] += diff * d[0];
+                rhs[k][1] += diff * d[1];
+                lo[k] = std::min(lo[k], prim_[other][k]);
+                hi[k] = std::max(hi[k], prim_[other][k]);
             }
-            lo[o][k] = std::min(lo[o][k], prim_[m][k]);
-            hi[o][k] = std::max(hi[o][k], prim_[m][k]);
-            lo[m][k] = std::min(lo[m][k], prim_[o][k]);
-            hi[m][k] = std::max(hi[m][k], prim_[o][k]);
         }
-    }
-    for (std::size_t i = 0; i < n; ++i) {
         const auto& M = lsq_[i];
+        std::array<Vec2, 4>& g = grad_[i];
         for (std::size_t k = 0; k < 4; ++k)
-            grad_[i][k] = {M[0] * rhs[i][k][0] + M[1] * rhs[i][k][1], M[1] * rhs[i][k][0] + M[2] * rhs[i][k][1]};
-    }
-    // Barth-Jespersen: the largest phi in [0, 1] keeping every face value of a
-    // cell within [lo, hi] of the cell and its neighbours.
-    std::vector<Values> phi(n, Values{1.0, 1.0, 1.0, 1.0});
-    const auto limit = [&](std::size_t i, const Vec2& d) {
-        for (std::size_t k = 0; k < 4; ++k) {
-            const double delta = grad_[i][k][0] * d[0] + grad_[i][k][1] * d[1];
-            if (delta > 0.0)
-                phi[i][k] = std::min(phi[i][k], (hi[i][k] - prim_[i][k]) / delta);
-            else if (delta < 0.0)
-                phi[i][k] = std::min(phi[i][k], (lo[i][k] - prim_[i][k]) / delta);
+            g[k] = {M[0] * rhs[k][0] + M[1] * rhs[k][1], M[1] * rhs[k][0] + M[2] * rhs[k][1]};
+        // Barth-Jespersen: the largest phi in [0, 1] keeping every face value of the
+        // cell within [lo, hi] of the cell and its neighbours.
+        Values phi{1.0, 1.0, 1.0, 1.0};
+        for (const CellFace& e : cell_faces_.Of(i)) {
+            const Vec2& d = e.owner ? faces_[e.face].from_owner : faces_[e.face].from_neighbour;
+            for (std::size_t k = 0; k < 4; ++k) {
+                const double delta = g[k][0] * d[0] + g[k][1] * d[1];
+                if (delta > 0.0)
+                    phi[k] = std::min(phi[k], (hi[k] - prim_[i][k]) / delta);
+                else if (delta < 0.0)
+                    phi[k] = std::min(phi[k], (lo[k] - prim_[i][k]) / delta);
+            }
         }
-    };
-    for (const FaceData& f : faces_) {
-        limit(f.owner, f.from_owner);
-        if (f.neighbour != kNone) limit(f.neighbour, f.from_neighbour);
-    }
-    for (std::size_t i = 0; i < n; ++i)
         for (std::size_t k = 0; k < 4; ++k) {
-            grad_[i][k][0] *= phi[i][k];
-            grad_[i][k][1] *= phi[i][k];
+            g[k][0] *= phi[k];
+            g[k][1] *= phi[k];
         }
+    });
 }
 
 Conserved CompressibleEulerSolver::FaceState(const std::vector<Conserved>& U, std::size_t i, const Vec2& d) const {
@@ -144,14 +140,14 @@ Conserved CompressibleEulerSolver::FaceState(const std::vector<Conserved>& U, st
 }
 
 void CompressibleEulerSolver::Assemble(const std::vector<Conserved>& U, std::vector<Conserved>& R) const {
-    std::fill(R.begin(), R.end(), Conserved{0.0, 0.0, 0.0, 0.0});
     if (options_.reconstruction == Reconstruction::Linear) Reconstruct(U);
-    for (const FaceData& f : faces_) {
+    flux_.resize(faces_.size());
+    parallel_for(faces_.size(), [&](std::size_t j) {
+        const FaceData& f = faces_[j];
         const Conserved left = FaceState(U, f.owner, f.from_owner);
         Conserved F;
         if (f.neighbour != kNone) {
             F = numerical_flux(options_.flux, left, FaceState(U, f.neighbour, f.from_neighbour), f.normal, gamma_);
-            for (std::size_t k = 0; k < 4; ++k) R[f.neighbour][k] -= f.length * F[k];
         } else if (f.boundary == BoundaryType::SlipWall) {
             F = slip_wall_flux(left, f.normal, gamma_, options_.wall_pressure);
         } else if (f.boundary == BoundaryType::Farfield) {
@@ -161,8 +157,14 @@ void CompressibleEulerSolver::Assemble(const std::vector<Conserved>& U, std::vec
         } else {
             F = normal_flux(left, f.normal, gamma_);  // = either flux with a copied exterior state
         }
-        for (std::size_t k = 0; k < 4; ++k) R[f.owner][k] += f.length * F[k];
-    }
+        for (std::size_t k = 0; k < 4; ++k) flux_[j][k] = f.length * F[k];
+    });
+    parallel_for(R.size(), [&](std::size_t i) {
+        Conserved sum{0.0, 0.0, 0.0, 0.0};
+        for (const CellFace& e : cell_faces_.Of(i))
+            for (std::size_t k = 0; k < 4; ++k) sum[k] += e.owner ? flux_[e.face][k] : -flux_[e.face][k];
+        R[i] = sum;
+    });
 }
 
 CellField<Conserved> CompressibleEulerSolver::ComputeResidual(const FluidSolution& solution) const {
@@ -180,33 +182,38 @@ double CompressibleEulerSolver::EstimateDt(const FluidSolution& solution, double
     RequireBound(solution);
     if (!(cfl > 0.0) || !std::isfinite(cfl)) throw std::invalid_argument("CFL number must be finite and positive");
     const auto U = solution.Field().Values();
-    std::vector<double> rate(U.size(), 0.0);  // Σ_e A_e λ_e per cell
-    for (const FaceData& f : faces_) {
+    std::vector<double> wave(faces_.size());  // A_e λ_e per face
+    parallel_for(faces_.size(), [&](std::size_t j) {
+        const FaceData& f = faces_[j];
         // Copied and reflected exterior states have the owner's |u.n| + c.
         double lambda = max_wave_speed(U[f.owner], f.normal, gamma_);
-        if (f.neighbour != kNone) {
+        if (f.neighbour != kNone)
             lambda = std::max(lambda, max_wave_speed(U[f.neighbour], f.normal, gamma_));
-            rate[f.neighbour] += f.length * lambda;
-        } else if (f.boundary == BoundaryType::Farfield || f.boundary == BoundaryType::Characteristic) {
+        else if (f.boundary == BoundaryType::Farfield || f.boundary == BoundaryType::Characteristic)
             lambda = std::max(lambda, max_wave_speed(farfield_, f.normal, gamma_));
-        }
-        rate[f.owner] += f.length * lambda;
-    }
+        wave[j] = f.length * lambda;
+    });
+    std::vector<double> step(U.size());
+    parallel_for(U.size(), [&](std::size_t i) {
+        double rate = 0.0;
+        for (const CellFace& e : cell_faces_.Of(i)) rate += wave[e.face];
+        step[i] = areas_[i] / rate;
+    });
     double dt = std::numeric_limits<double>::infinity();
     std::size_t worst = 0;
-    for (std::size_t i = 0; i < rate.size(); ++i) {
-        const double local = areas_[i] / rate[i];
-        if (local < dt) {
-            dt = local;
+    for (std::size_t i = 0; i < step.size(); ++i)
+        if (step[i] < dt) {
+            dt = step[i];
             worst = i;
         }
-    }
     if (limiting_cell && !cell_ids_.empty()) *limiting_cell = cell_ids_[worst];
     return cfl * dt;
 }
 
 bool CompressibleEulerSolver::Admissible(const std::vector<Conserved>& states, std::size_t& bad,
                                          std::string& reason) const {
+    if (parallel_sum(states.size(), [&](std::size_t i) { return is_admissible(states[i], gamma_) ? 0.0 : 1.0; }) == 0.0)
+        return true;
     for (std::size_t i = 0; i < states.size(); ++i)
         if (auto err = admissibility_error(states[i], gamma_)) {
             bad = i;
@@ -230,8 +237,9 @@ StepResult CompressibleEulerSolver::Advance(FluidSolution& solution, double requ
     std::string reason;
     for (std::size_t retries = 0; retries <= kMaxRetries; ++retries, dt *= 0.5) {
         // Stage 1 (forward Euler): U1 = U0 - dt R(U0) / V.
-        for (std::size_t i = 0; i < old.size(); ++i)
+        parallel_for(old.size(), [&](std::size_t i) {
             for (std::size_t k = 0; k < 4; ++k) stage_[i][k] = old[i][k] - dt * residual_[i][k] / areas_[i];
+        });
         if (!Admissible(stage_, bad, reason)) continue;
         if (two_stage) {
             // Stage 2 (Heun): U = (U0 + U1 - dt R(U1) / V) / 2.
@@ -242,9 +250,10 @@ StepResult CompressibleEulerSolver::Advance(FluidSolution& solution, double requ
                 reason = e.what();
                 continue;
             }
-            for (std::size_t i = 0; i < old.size(); ++i)
+            parallel_for(old.size(), [&](std::size_t i) {
                 for (std::size_t k = 0; k < 4; ++k)
                     trial_[i][k] = 0.5 * (old[i][k] + stage_[i][k] - dt * stage_residual_[i][k] / areas_[i]);
+            });
             if (!Admissible(trial_, bad, reason)) continue;
         }
         const std::vector<Conserved>& next = two_stage ? trial_ : stage_;
